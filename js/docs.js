@@ -482,10 +482,15 @@ function paymentModal({ kind, doc, payment, pickFrom }) {
       ${UI.field('Method', UI.select('method', DB.data.paymentMethods, p.method))}
       ${UI.field('Reference', UI.input('ref', p.ref, 'placeholder="Cheque / transaction no."'))}
       ${UI.field('Notes', UI.input('notes', p.notes))}
-    </div>`, {
+    </div>${k.dir === 'out' ? '<div class="alert info small mt" id="pay-to" style="display:none"></div>' : ''}`, {
     onMount(m) {
       const sel = $('select[name=docId]', m);
-      if (sel) sel.onchange = () => { const d = DB.get('docs', sel.value); if (d) $('input[name=amount]', m).value = max(d); };
+      const payTo = d => {
+        const box = $('#pay-to', m), c = d && C.contact(d.contactId), txt = c && typeof payeeBankText === 'function' ? payeeBankText(c) : '';
+        if (box) { box.style.display = txt ? '' : 'none'; box.innerHTML = txt ? `Pay to <b>${E(c.name)}</b>:<br>${txt}` : ''; }
+      };
+      payTo(doc);
+      if (sel) sel.onchange = () => { const d = DB.get('docs', sel.value); if (d) $('input[name=amount]', m).value = max(d); payTo(d); };
     },
     onSubmit(v) {
       const target = doc || DB.get('docs', v.docId);

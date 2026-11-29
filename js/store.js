@@ -139,6 +139,9 @@ const V1_CATEGORY_MAP = {
   'Repairs & Maintenance': '6320', 'Telephone & Internet': '6120', 'Tax Payment': '2100', 'Other Expense': '6900',
 };
 
+/** Contact types you only pay (never invoice). */
+const PAYEE_TYPES = ['supplier', 'subcon', 'employee'];
+
 /* ---------------- Defaults ---------------- */
 function defaultData() {
   return {

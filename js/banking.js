@@ -4,15 +4,21 @@
    bank reconciliation, banking summary
    ========================================================================= */
 
-function accountModal(a) {
+function accountModal(a, owner) {
+  if (!a && owner && owner !== 'company') return payeeBankModal({ owner });
   a = a || { openingDate: DB.data.openingBalances.date || U.today(), openingBalance: 0 };
   UI.modal(a.id ? 'Edit Bank Account' : 'New Bank / Cash Account', `<div class="form-grid">
+    ${a.id ? '' : UI.field('Account belongs to', UI.select('', ACCOUNT_OWNERS, 'company', 'id="own-sel"'), 'full')}
     ${UI.field('Account name *', UI.input('name', a.name, 'placeholder="e.g. Maybank Current"'), 'full')}
     ${UI.field('Bank', UI.input('bank', a.bank, 'placeholder="Bank name or Cash"'))}
     ${UI.field('Account number', UI.input('accountNo', a.accountNo))}
     ${UI.field('Opening balance', UI.input('openingBalance', a.openingBalance, 'type="number" step="0.01"'))}
     ${UI.field('Opening date', UI.input('openingDate', a.openingDate, 'type="date"'))}
   </div>`, {
+    onMount(m) {
+      const s = $('#own-sel', m);
+      if (s) s.onchange = () => { if (s.value !== 'company') { m.remove(); payeeBankModal({ owner: s.value }); } };
+    },
     onSubmit(v) {
       if (!v.name) throw new Error('Account name is required');
       saveBankAccount(Object.assign(a, v, { openingBalance: U.num(v.openingBalance) }));
@@ -20,6 +26,57 @@ function accountModal(a) {
     },
   });
 }
+/* ---------------- Payee bank details: suppliers, subcons, staff ----------------
+   Their accounts are not in your books; they're kept on the contact so the
+   account number is at hand when you pay them. */
+const ACCOUNT_OWNERS = [['company', 'My company (in my books)'], ['supplier', 'Supplier'], ['subcon', 'Subcontractor'], ['employee', 'Staff']];
+const OWNER_LABEL = { supplier: 'Supplier', subcon: 'Subcontractor', employee: 'Staff' };
+function payeeBankText(c) {
+  const list = (c && c.payeeBanks) || [];
+  const emp = c && DB.data.employees.find(e => e.contactId === c.id && e.bank);
+  const lines = list.map(b => `<b>${E(b.bank || '')}</b> ${E(b.accountNo || '')}${b.holder && b.holder !== c.name ? ' · ' + E(b.holder) : ''}${b.note ? ' <span class="muted">(' + E(b.note) + ')</span>' : ''}`);
+  if (emp && !list.length) lines.push(`${E(emp.bank)} <span class="muted">(from Employees List)</span>`);
+  return lines.join('<br>');
+}
+function payeeBankModal({ owner, contactId, bank }) {
+  const c0 = contactId && C.contact(contactId);
+  owner = owner || (c0 && (c0.type === 'both' ? 'supplier' : c0.type)) || 'supplier';
+  if (!['supplier', 'subcon', 'employee'].includes(owner)) owner = 'supplier';
+  const b = bank || {};
+  const opts = type => [['', 'Select…'], ...DB.data.contacts.filter(x => type === 'supplier' ? x.type === 'supplier' || x.type === 'both' : x.type === type).sort((p, q) => p.name.localeCompare(q.name)).map(x => [x.id, x.name])];
+  UI.modal(bank ? 'Edit Bank Details' : 'New Bank Account', `<div class="form-grid">
+      ${bank ? '' : UI.field('Account belongs to', UI.select('owner', ACCOUNT_OWNERS, owner, 'id="pb-owner"'), 'full')}
+      ${UI.field(OWNER_LABEL[owner] + ' *', UI.select('contactId', opts(owner), contactId || '', 'id="pb-contact"'), 'full')}
+      ${UI.field('New ' + OWNER_LABEL[owner].toLowerCase() + ' name (if not in the list)', UI.input('newName', ''), 'full pb-new')}
+      ${UI.field('Bank *', UI.input('bank', b.bank, 'placeholder="e.g. Maybank, CIMB, Public Bank"'))}
+      ${UI.field('Account number *', UI.input('accountNo', b.accountNo))}
+      ${UI.field('Account holder name', UI.input('holder', b.holder, 'placeholder="As printed on the account"'))}
+      ${UI.field('Note', UI.input('note', b.note, 'placeholder="e.g. for progress claims"'))}
+    </div><p class="small muted">Their account is not part of your books. It's kept on the contact so you can see it when you pay them.</p>`, {
+    onMount(m) {
+      const o = $('#pb-owner', m);
+      if (o) o.onchange = () => { m.remove(); o.value === 'company' ? accountModal() : payeeBankModal({ owner: o.value }); };
+      const sync = () => { $$('.pb-new', m).forEach(x => { x.style.display = $('#pb-contact', m).value ? 'none' : ''; }); };
+      $('#pb-contact', m).onchange = sync; sync();
+    },
+    onSubmit(v) {
+      if (!v.bank || !v.accountNo) throw new Error('Enter the bank and account number');
+      let c = C.contact(v.contactId);
+      if (!c) {
+        if (!v.newName) throw new Error('Choose the ' + OWNER_LABEL[owner].toLowerCase() + ' or type a new name');
+        c = DB.data.contacts.find(x => x.name.trim().toLowerCase() === v.newName.trim().toLowerCase())
+          || DB.upsert('contacts', { type: owner, entity: owner === 'employee' ? 'individual' : 'business', name: v.newName, terms: owner === 'employee' ? 0 : DB.data.settings.paymentTerms }, 'Contact');
+      }
+      const next = Object.assign({}, c, { payeeBanks: [...(c.payeeBanks || [])] });
+      const entry = { id: b.id || U.uid(), bank: v.bank, accountNo: v.accountNo.replace(/\s+/g, ''), holder: v.holder || c.name, note: v.note };
+      const i = next.payeeBanks.findIndex(x => x.id === entry.id);
+      if (i >= 0) next.payeeBanks[i] = entry; else next.payeeBanks.push(entry);
+      DB.upsert('contacts', next, 'Contact');
+      UI.toast('Bank details saved for ' + c.name, 'ok'); render();
+    },
+  });
+}
+
 /** Save a bank / cash account together with its own GL account. */
 function saveBankAccount(a) {
   if (!a.id) a.id = U.uid();
@@ -57,7 +114,34 @@ function bankBulkModal() {
 }
 
 route('/banking/accounts', (el, q) => {
-  el.innerHTML = `${UI.pageHead('Bank Accounts', [['Transactions', '#/transactions']], `<button class="btn" id="bulk">+ Add several accounts</button><button class="btn primary" id="new">+ New Account</button>`)}
+  const tab = ['supplier', 'subcon', 'employee'].includes(q.tab) ? q.tab : 'company';
+  const tabs = `<div class="tabs">${[['company', 'Company accounts'], ['supplier', 'Suppliers'], ['subcon', 'Subcontractors'], ['employee', 'Staff']].map(([k, l]) => `<a href="#/banking/accounts${k === 'company' ? '' : '?tab=' + k}" class="${tab === k ? 'active' : ''}">${E(t(l))}</a>`).join('')}</div>`;
+  if (tab !== 'company') {
+    const rows = [];
+    DB.data.contacts.filter(c => tab === 'supplier' ? c.type === 'supplier' || c.type === 'both' : c.type === tab).forEach(c => (c.payeeBanks || []).forEach(b => rows.push({ c, b })));
+    if (tab === 'employee') DB.data.employees.filter(e => e.bank && !(e.contactId && (C.contact(e.contactId) || {}).payeeBanks?.length)).forEach(e => rows.push({ c: C.contact(e.contactId) || { name: e.name }, b: { bank: e.bank, accountNo: '', fromEmp: true } }));
+    rows.sort((x, y) => x.c.name.localeCompare(y.c.name));
+    el.innerHTML = `${UI.pageHead('Bank Accounts', [['Transactions', '#/transactions']], `<button class="btn primary" id="new">+ New ${E(OWNER_LABEL[tab])} Account</button>`)}${tabs}
+      <div class="alert info small">Bank details of the people you pay. They are <b>not</b> in your books and don't affect your balances; you'll see them when you make a payment.</div>
+      <div class="card">${UI.table([
+        { label: OWNER_LABEL[tab], render: x => x.c.id ? `<a href="#/contacts/${E(x.c.id)}"><b>${E(x.c.name)}</b></a>` : `<b>${E(x.c.name)}</b>` },
+        { label: 'Bank', render: x => E(x.b.bank) + (x.b.fromEmp ? ' <span class="small muted">(from Employees List)</span>' : '') },
+        { label: 'Account no.', render: x => E(x.b.accountNo) },
+        { label: 'Account holder', render: x => E(x.b.holder || '') },
+        { label: 'Note', render: x => E(x.b.note || '') },
+        { label: 'Payables', cls: 'num', render: x => x.c.id ? U.amt(C.contactBalance(x.c.id, 'purchases')) : '' },
+        { label: '', cls: 'num', render: x => x.b.id ? `<button class="btn sm" data-pe="${E(x.c.id)}|${E(x.b.id)}">${E(t('Edit'))}</button> <button class="btn sm danger" data-pd="${E(x.c.id)}|${E(x.b.id)}">${E(t('Delete'))}</button>` : '' },
+      ], rows, { empty: `No ${OWNER_LABEL[tab].toLowerCase()} bank accounts yet.` })}</div>`;
+    $('#new', el).onclick = () => payeeBankModal({ owner: tab });
+    $$('[data-pe]', el).forEach(btn => btn.onclick = () => { const [cid, bid] = btn.dataset.pe.split('|'); const c = C.contact(cid); payeeBankModal({ owner: tab, contactId: cid, bank: (c.payeeBanks || []).find(x => x.id === bid) }); });
+    $$('[data-pd]', el).forEach(btn => btn.onclick = () => {
+      const [cid, bid] = btn.dataset.pd.split('|'); const c = C.contact(cid);
+      if (!confirm('Delete these bank details for ' + c.name + '?')) return;
+      DB.upsert('contacts', Object.assign({}, c, { payeeBanks: (c.payeeBanks || []).filter(x => x.id !== bid) }), 'Contact'); render();
+    });
+    return;
+  }
+  el.innerHTML = `${UI.pageHead('Bank Accounts', [['Transactions', '#/transactions']], `<button class="btn" id="bulk">+ Add several accounts</button><button class="btn primary" id="new">+ New Account</button>`)}${tabs}
     <div class="card">${UI.table([
       { label: 'Account', render: a => `<b>${E(a.name)}</b><div class="small muted">GL ${E(C.gl(a.glAccountId)?.code || '')}</div>` },
       { label: 'Bank', render: a => E(a.bank) },
