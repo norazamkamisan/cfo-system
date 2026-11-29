@@ -81,6 +81,19 @@ bill or complete); a by-project (job) view of certified client work against cert
 and a register of claims dated in the period, grouped by contract (totals count certified claims only). Filters: date range,
 side, claim status, job, and whether to include closed contracts. Export to CSV or print.
 
+## Procurement Operation Finance app → CFO
+In the Procurement app (claude.ai artifact), **Setup → Send to CFO System** saves a feed file (procurement-feed-<time>.json) to
+Google Drive › CFO System through your Google Drive connector. It can also send automatically after changes. In CFO, open
+**Control Panel → Procurement App Sync** on the receiving company (Pumar Solar Power) and tick *This company receives the
+Procurement app data*. Review the changes and click **Apply**. The mapping:
+- Quotations become Jobs, Client Contracts (with VOs) and Quotation documents.
+- Cash In rows become Invoices (SST-inclusive) and Receipts.
+- Payment Tracker rows become Bills; Cash Out rows become Payments, or Bills where there is no Payment Tracker row.
+- The price list becomes non-stock Products.
+
+Every record keeps its source id, so re-imports update records instead of duplicating them, and rows removed in the
+Procurement app void the matching record. The bell shows when a newer feed has changes waiting.
+
 ## Recurring transactions
 **Transactions → Recurring Transactions** holds each regular payment or receipt (rent, TNB, Unifi, salaries, loan instalments,
 subscriptions, retainer invoices). Set it up once with the amount, account and schedule (every n months / weeks / years,

@@ -415,6 +415,7 @@ const Sync = {
         Sync.setStatus('ok', '');
         if (typeof Claims !== 'undefined') Claims.auto();
         if (typeof Recurring !== 'undefined') Recurring.run();
+        if (typeof PROC !== 'undefined') PROC.auto();
         await Sync.dailyBackup(link, packed || remote.text).catch(e => console.warn('Backup skipped:', e.message));
         if (cf.length) UI.toast(`Synced. ${cf.length} item(s) were changed on both devices — this device's version was kept. See Control Panel → Sync.`, 'err');
         if (dups.length) UI.toast(`Same number used on two devices: ${dups.join(', ')}. Please renumber one of them.`, 'err');
@@ -629,7 +630,7 @@ route('/control/sync', (el, q) => {
   (async () => {
     try {
       GDrive.interactive = false;
-      const files = await Store().list(Sync.cfg(), 'companies');
+      const files = (await Store().list(Sync.cfg(), 'companies')).filter(f => !/^procurement-feed-/.test(f.name));
       co.innerHTML = `<p>This company (<b>${E(DB.data.settings.company)}</b>) isn't synced yet. Choose one:</p>
         <div class="btn-row"><button class="btn primary" id="up">Upload this company (first device)</button></div>
         ${files.length ? `<p class="mt">…or link this device to a company already uploaded from another device. <b>This replaces the data on this device</b> with the synced copy.</p>

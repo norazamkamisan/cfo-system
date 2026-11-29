@@ -78,7 +78,7 @@ const MENU = [
     { label: 'Company', items: [['Business Profile', '#/control/profile'], ['Business Setting', '#/control/business'], ['Form Design', '#/control/form-design'], ['Form Settings', '#/control/form-settings']] },
     { label: 'Accounting', items: [['Balance Sheet Accounts', '#/control/accounts/bs'], ['Profit & Loss Accounts', '#/control/accounts/pl'], ['Opening Balance', '#/control/opening'], ['Budgets', '#/control/budgets'], ['Bank Reconciliation', '#/banking/reconcile']] },
     { label: 'Inventory', items: [['Unit of Measurement (UOM)', '#/control/uom'], ['Locations', '#/control/locations'], ['Inventory Settings', '#/control/inventory']] }, '-',
-    { label: 'Integrated Apps', href: '#/control/apps' }, { label: 'Sync (PC & phone)', href: '#/control/sync' }, { label: 'Backup & Data', href: '#/control/data' },
+    { label: 'Integrated Apps', href: '#/control/apps' }, { label: 'Procurement App Sync', href: '#/control/procurement' }, { label: 'Sync (PC & phone)', href: '#/control/sync' }, { label: 'Backup & Data', href: '#/control/data' },
   ] },
   { label: 'A.I Scan', href: '#/ai-scan' },
   { label: 'Claims', href: '#/claims' },
@@ -181,6 +181,7 @@ function notifications() {
   if (cl) n.push([`${cl} claim(s) waiting for your approval`, '#/claims', 'amber']);
   const cw = typeof CC !== 'undefined' ? CC.awaiting().filter(c => c.date && c.date <= U.addDays(today, -14)).length : 0;
   if (cw) n.push([`${cw} client progress claim(s) sent over 14 days ago — chase the certificate`, '#/contracts', 'amber']);
+  if (typeof PROC !== 'undefined' && PROC.lastChanges && DB.data.procSettings.enabled) n.push([`Procurement app: ${PROC.lastChanges} change(s) to review`, '#/control/procurement', 'amber']);
   const sp = typeof SC !== 'undefined' ? SC.pending().length : 0;
   if (sp) n.push([`${sp} subcontractor progress claim(s) to certify`, '#/subcontracts', 'amber']);
   const rd = typeof Recurring !== 'undefined' ? Recurring.due().length : 0;

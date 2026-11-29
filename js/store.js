@@ -179,6 +179,7 @@ function defaultData() {
     recurring: [],
     subcontracts: [], subconClaims: [],
     clientContracts: [], clientClaims: [],
+    procSettings: { enabled: false, bankId: '', cashId: '' },
     claims: [], claimSettings: { autoScan: true, claimantId: '', postAs: 'claim', accountId: '', bankId: '', folderId: '', folderUrl: '' },
     audit: [], counters: {},
   };
@@ -188,7 +189,7 @@ function defaultData() {
 function migrate(d) {
   const base = defaultData();
   for (const k of Object.keys(base)) if (d[k] === undefined) d[k] = base[k];
-  ['settings', 'formDesign', 'taxSettings', 'inventorySettings', 'integrations', 'claimSettings'].forEach(k => { d[k] = Object.assign({}, base[k], d[k]); });
+  ['settings', 'formDesign', 'taxSettings', 'inventorySettings', 'integrations', 'claimSettings', 'procSettings'].forEach(k => { d[k] = Object.assign({}, base[k], d[k]); });
   if ((d.version || 1) < 2) {
     d.docs.forEach(x => { if (x.type === 'debitNote') x.type = 'purchaseCreditNote'; });
     if (d.counters.DN) { d.counters.PCN = d.counters.DN; delete d.counters.DN; }
