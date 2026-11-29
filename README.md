@@ -75,6 +75,12 @@ reminds you about claims still waiting for a certificate after 14 days.
 contract sum, VOs, work done to date, cumulative retention, previously certified, amount due this claim, SST and total, plus
 the claim history and signature blocks. Print it or save it as a PDF.
 
+**Reports → Contract Report → Progress Claims Report** puts all contracts in one place. It has three parts: a contract
+summary for each side (contract + VOs, certified to date and %, retention held, received or paid, outstanding, balance to
+bill or complete); a by-project (job) view of certified client work against certified subcontract work, with the margin;
+and a register of claims dated in the period, grouped by contract (totals count certified claims only). Filters: date range,
+side, claim status, job, and whether to include closed contracts. Export to CSV or print.
+
 ## Recurring transactions
 **Transactions → Recurring Transactions** holds each regular payment or receipt (rent, TNB, Unifi, salaries, loan instalments,
 subscriptions, retainer invoices). Set it up once with the amount, account and schedule (every n months / weeks / years,

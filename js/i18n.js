@@ -23,6 +23,8 @@ const DICT = {
   'Subcontractors': ['Subkontraktor', '分包商', '分包商'],
   'Subcontracts': ['Subkontrak', '分包合同', '分包合同'],
   'Client Contracts': ['Kontrak Pelanggan', '客户合同', '客戶合同'],
+  'Progress Claims Report': ['Laporan Tuntutan Kemajuan', '进度款报告', '進度款報告'],
+  'Contract Report': ['Laporan Kontrak', '合同报告', '合同報告'],
   'Company accounts': ['Akaun syarikat', '公司账户', '公司帳戶'],
   'Recurring Transactions': ['Transaksi Berulang', '定期交易', '定期交易'],
   'Waiting for approval': ['Menunggu kelulusan', '待审批', '待審批'],

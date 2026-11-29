@@ -67,6 +67,7 @@ const MENU = [
     { label: 'Contact Ledger Report', items: [['Customer Ledger', '#/reports/ledger/customer'], ['Supplier Ledger', '#/reports/ledger/supplier']] },
     { label: 'Inventory Report', items: [['Inventory Valuation Summary', '#/reports/inventory/valuation-summary'], ['Inventory Valuation Details', '#/reports/inventory/valuation-details'], ['Product UOM', '#/reports/inventory/uom'], ['Sale & Purchase Items', '#/reports/inventory/items'], '-', ['Auto Build', '#/reports/inventory/builds'], ['Inventory Location Summary', '#/reports/inventory/locations'], ['Inventory Movement', '#/reports/inventory/movement'], ['Planning & Forecast', '#/reports/inventory/forecast'], ['Product Serial Number & Expiry Date', '#/reports/inventory/serial'], ['Stock Alert', '#/reports/inventory/alert']] },
     { label: 'Job Report', items: [['Job Activity', '#/reports/job/activity'], ['Job Income Statement', '#/reports/job/income'], ['Job List', '#/reports/job/list'], ['Job Transactions', '#/reports/job/transactions']] },
+    { label: 'Contract Report', items: [['Progress Claims Report', '#/reports/progress-claims'], ['Client Contracts', '#/contracts'], ['Subcontracts', '#/subcontracts']] },
     { label: 'Tax Report', items: [['SST Details', '#/reports/sst/details'], ['SST Summary', '#/reports/sst/summary']] }, '-',
     { label: 'Budgets', items: [['Budget vs Actual', '#/reports/budget'], ['Budgets', '#/control/budgets']] },
     { label: 'Audit Trail Report', href: '#/reports/audit' },
