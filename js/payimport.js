@@ -70,6 +70,39 @@ const PIMP = {
     return a;
   },
 
+  /** Imported bank withdrawals per bank account. */
+  importedOut(bankId) { return DB.data.transactions.filter(t => String(t.id).startsWith('imp-') && t.type === 'out' && t.bankAccountId === bankId); },
+  /**
+   * The bank balance entered already reflects these past payments: raise the account's opening balance by the
+   * imported withdrawals (and date it before the first one), so today's balance stays as entered while the
+   * expenses and loan repayments still show on their payment dates. Re-running only adds the difference.
+   */
+  keepBank(bankId) {
+    const b = DB.get('bankAccounts', bankId);
+    if (!b) throw new Error('Choose the bank account first');
+    const tx = PIMP.importedOut(bankId), total = U.r2(U.sum(tx, t => U.num(t.amount)));
+    const st = DB.data.impSettings = Object.assign({}, DB.data.impSettings);
+    const adj = st.bankAdj = Object.assign({}, st.bankAdj);
+    const prev = U.num(adj[bankId] && adj[bankId].amount), delta = U.r2(total - prev);
+    const first = tx.map(t => t.date).sort()[0];
+    const next = Object.assign({}, b, { openingBalance: U.r2(U.num(b.openingBalance) + delta) });
+    if (!adj[bankId]) adj[bankId] = { originalOpening: U.num(b.openingBalance), originalDate: b.openingDate || '' };
+    if (first && (!next.openingDate || next.openingDate > first)) next.openingDate = first.slice(0, 8) + '01';
+    adj[bankId] = Object.assign({}, adj[bankId], { amount: total, at: new Date().toISOString() });
+    DB.upsert('bankAccounts', next, 'Bank Account');
+    DB.log('Adjusted', 'Bank opening balance', b.name, `+${U.amt(delta)} for payments made before the balance was entered`);
+    DB.save();
+    return { delta, total, opening: next.openingBalance, date: next.openingDate };
+  },
+  /** Undo keepBank: back to the opening balance and date as entered. */
+  undoKeepBank(bankId) {
+    const b = DB.get('bankAccounts', bankId), adj = (DB.data.impSettings || {}).bankAdj || {};
+    if (!b || !adj[bankId]) return;
+    DB.upsert('bankAccounts', Object.assign({}, b, { openingBalance: adj[bankId].originalOpening, openingDate: adj[bankId].originalDate }), 'Bank Account');
+    const st = DB.data.impSettings = Object.assign({}, DB.data.impSettings); st.bankAdj = Object.assign({}, st.bankAdj); delete st.bankAdj[bankId];
+    DB.save();
+  },
+
   apply(feed, rows, opts) {
     const code = PIMP.companyCode(feed);
     const loans = (feed.loans || []).filter(l => l.company === code);
@@ -100,8 +133,9 @@ const PIMP = {
       }
       n++;
     });
-    DB.data.impSettings = Object.assign({}, DB.data.impSettings, { bankId: opts.bankId, [feed._key]: { appliedAt: new Date().toISOString(), rows: n } });
+    DB.data.impSettings = Object.assign({}, DB.data.impSettings, { bankId: opts.bankId, keepBank: !!opts.keepBank, [feed._key]: { appliedAt: new Date().toISOString(), rows: n } });
     DB.log('Imported', 'Payments import', feed._file, `${n} payment(s)`); DB.save();
+    if (opts.keepBank && opts.bankId) PIMP.keepBank(opts.bankId);
     return n;
   },
 };
@@ -135,6 +169,15 @@ route('/control/import-payments', (el) => {
       <form id="pi-form" class="mt">
         <div class="form-grid">${UI.field('Bank account these payments came out of *', UI.select('bankId', UI.accountOptions('Select…'), st.bankId && DB.get('bankAccounts', st.bankId) ? st.bankId : (DB.data.bankAccounts[0] || {}).id || ''))}</div>
         ${DB.data.bankAccounts.length ? '' : '<div class="alert info">This company has no bank account yet. Add one in <a href="#/banking/accounts">Transactions → Bank Accounts</a> first.</div>'}
+        <div class="field mt">${UI.check('keepBank', 'The bank balance I entered already includes these payments: keep it unchanged (the opening balance is raised by the imported payments and dated before the first one)', st.keepBank !== false)}</div>
+        ${(() => {
+          const bid = st.bankId && DB.get('bankAccounts', st.bankId) ? st.bankId : (DB.data.bankAccounts[0] || {}).id;
+          const b = bid && DB.get('bankAccounts', bid), adj = ((st.bankAdj || {})[bid]) || null;
+          const imp = bid ? U.r2(U.sum(PIMP.importedOut(bid), t => U.num(t.amount))) : 0;
+          if (!b || !imp) return '';
+          if (adj && Math.abs(adj.amount - imp) < 0.005) return `<div class="alert info mt">✔ <b>${E(b.name)}</b>: opening balance raised by ${U.money(imp)} (dated ${U.fdate(b.openingDate)}), so today's balance (${U.money(C.bankBalance(bid))}) is as you entered it. <button type="button" class="btn sm" id="pi-undo-keep" data-bank="${E(bid)}">Undo</button></div>`;
+          return `<div class="alert mt" style="background:var(--amber-bg);color:var(--amber)"><b>${E(b.name)}</b> has ${U.money(imp)} of imported payments taken off its balance (now ${U.money(C.bankBalance(bid))}). If the balance you entered was already after these payments, <button type="button" class="btn sm primary" id="pi-keep" data-bank="${E(bid)}">Keep bank balance unchanged</button></div>`;
+        })()}
         ${loans.length ? `<h3 class="mt">Loans & hire purchase</h3><p class="small muted">Each gets its own liability account. Enter the balance owed at the opening date: repayments reduce it. Leave a hire-purchase balance empty if you don't know it yet (its repayments then show as a debit until you enter it).</p>
           ${UI.table([
             { label: 'Loan', render: l => `<b>${E(l.name)}</b><div class="small muted">${E(l.lender)} ${E(l.accountNo || '')}</div>` },
@@ -164,6 +207,10 @@ route('/control/import-payments', (el) => {
     const boxes = () => $$('[data-row]:not([disabled])', f);
     const upd = () => { const t = boxes().filter(b => b.checked), ids = new Set(t.map(b => b.dataset.row)); $('#pi-sel', out).textContent = `${t.length} payment(s) ticked · ${U.money(U.r2(U.sum(rows.filter(p => ids.has(p.id)), p => p.amount)))}`; };
     f.addEventListener('change', upd); upd();
+    const kb = $('#pi-keep', out);
+    if (kb) kb.onclick = () => { try { const r = PIMP.keepBank(kb.dataset.bank); UI.toast(`Opening balance raised by ${U.money(r.delta)} — today's bank balance is unchanged`, 'ok'); show(feed); } catch (e) { UI.toast(e.message, 'err'); } };
+    const ub = $('#pi-undo-keep', out);
+    if (ub) ub.onclick = () => { PIMP.undoKeepBank(ub.dataset.bank); UI.toast('Opening balance back to what you entered'); show(feed); };
     $('#pi-all', out).onclick = () => { boxes().forEach(b => { b.checked = true; }); upd(); };
     $('#pi-none', out).onclick = () => { boxes().forEach(b => { b.checked = false; }); upd(); };
     f.onsubmit = e => {
@@ -173,7 +220,7 @@ route('/control/import-payments', (el) => {
       const pick = rows.filter(p => ids.has(p.id));
       const opening = {}; loans.forEach(l => { opening[l.key] = v['open-' + l.key]; });
       try {
-        const n = PIMP.apply(feed, pick, { bankId: v.bankId, opening });
+        const n = PIMP.apply(feed, pick, { bankId: v.bankId, opening, keepBank: v.keepBank });
         UI.toast(`${n} payment(s) posted to ${DB.data.settings.company}`, 'ok'); show(feed);
       } catch (err) { UI.toast(err.message, 'err'); }
     };
