@@ -84,7 +84,7 @@ side, claim status, job, and whether to include closed contracts. Export to CSV 
 ## Procurement Operation Finance app → CFO
 In the Procurement app (claude.ai artifact), **Setup → Send to CFO System** saves a feed file (procurement-feed-<time>.json) to
 Google Drive › CFO System through your Google Drive connector. It can also send automatically after changes. In CFO, open
-**Control Panel → Procurement App Sync** on the receiving company (Pumar Solar Power) and tick *This company receives the
+**Control Panel → Procurement App Sync** on the receiving company (Green Magnitude Sdn Bhd) and tick *This company receives the
 Procurement app data*. Review the changes and click **Apply**. The mapping:
 - Quotations become Jobs, Client Contracts (with VOs) and Quotation documents.
 - Cash In rows become Invoices (SST-inclusive) and Receipts.

@@ -276,6 +276,30 @@ const PROC = {
   },
 };
 
+/** Take everything this importer created back out of this company (e.g. imported into the wrong company). */
+PROC.counts = () => ({
+  docs: DB.data.docs.filter(d => d.procId).length, pays: DB.data.payments.filter(p => p.procId).length,
+  contracts: DB.data.clientContracts.filter(c => c.procId).length, jobs: DB.data.jobs.filter(j => j.procId).length, products: DB.data.products.filter(p => p.procId).length,
+});
+PROC.removeAll = () => {
+  const kept = [];
+  DB.data.payments.filter(p => p.procId).forEach(p => DB.remove('payments', p.id, PAY_KINDS[p.kind].label));
+  DB.data.clientClaims.filter(c => c.procId).forEach(c => DB.remove('clientClaims', c.id, 'Client Claim'));
+  DB.data.docs.filter(d => d.procId).forEach(d => {
+    if (C.paymentsFor(d).length || C.children(d).length) { DB.upsert('docs', Object.assign({}, d, { status: 'void' }), DOC_TYPES[d.type].label); kept.push(d.number); }
+    else DB.remove('docs', d.id, DOC_TYPES[d.type].label);
+  });
+  DB.data.clientContracts.filter(c => c.procId).forEach(c => DB.remove('clientContracts', c.id, 'Client Contract'));
+  const usedJob = id => DB.data.docs.some(d => d.jobId === id) || DB.data.transactions.some(x => x.jobId === id) || DB.data.clientContracts.some(c => c.jobId === id) || DB.data.subcontracts.some(c => c.jobId === id);
+  DB.data.jobs.filter(j => j.procId && !usedJob(j.id)).forEach(j => DB.remove('jobs', j.id, 'Job'));
+  DB.data.products.filter(p => p.procId && !DB.data.docs.some(d => (d.lines || []).some(l => l.productId === p.id))).forEach(p => DB.remove('products', p.id, 'Product'));
+  const usedContact = id => DB.data.docs.some(d => d.contactId === id) || DB.data.payments.some(p => p.contactId === id) || DB.data.transactions.some(x => x.contactId === id) || DB.data.clientContracts.some(c => c.contactId === id) || DB.data.subcontracts.some(c => c.contactId === id);
+  DB.data.contacts.filter(c => c.notes === 'From Procurement app' && !usedContact(c.id)).forEach(c => DB.remove('contacts', c.id, 'Contact'));
+  Object.assign(DB.data.procSettings, { enabled: false, lastApplied: '', lastFeedAt: '', lastFile: '' });
+  DB.log('Removed', 'Procurement app import', DB.data.settings.company); DB.save();
+  return kept;
+};
+
 /* ---------------- Page ---------------- */
 route('/control/procurement', (el) => {
   const s = PROC.settings();
@@ -286,12 +310,13 @@ route('/control/procurement', (el) => {
       <b>Nothing is posted until you review the changes and click Apply.</b></div>
     ${ready ? '' : `<div class="alert info">Needs the <b>Google Drive · automatic</b> connection. Set it up in <a href="#/control/sync">Control Panel → Sync</a>.</div>`}
     <div class="card"><h2>Settings for this company</h2><form id="pr-set" class="form-grid mt">
-      <div class="field full">${UI.check('enabled', 'This company receives the Procurement app data (turn on only for Pumar Solar Power)', s.enabled)}</div>
+      <div class="field full">${UI.check('enabled', 'This company receives the Procurement app data (turn on only in Green Magnitude Sdn Bhd, the company the Procurement app belongs to)', s.enabled)}</div>
       ${UI.field('Bank account for receipts & bank transfers', UI.select('bankId', UI.accountOptions('— first bank account —'), s.bankId))}
       ${UI.field('Account for payments marked "Cash"', UI.select('cashId', UI.accountOptions('— same bank account —'), s.cashId))}
       <div class="field full"><button class="btn">Save settings</button></div>
     </form>
-    <p class="small muted">Last applied: ${s.lastApplied ? `${U.fdatetime(s.lastApplied)} (feed of ${U.fdatetime(s.lastFeedAt)})` : 'never'}.</p></div>
+    <p class="small muted">Last applied: ${s.lastApplied ? `${U.fdatetime(s.lastApplied)} (feed of ${U.fdatetime(s.lastFeedAt)})` : 'never'}.</p>
+    ${(() => { const k = PROC.counts(), tot = k.docs + k.pays + k.contracts + k.jobs + k.products; return tot ? `<div class="alert info mt">This company holds data imported from the Procurement app: ${k.docs} document(s), ${k.pays} payment(s)/receipt(s), ${k.contracts} contract(s), ${k.jobs} job(s), ${k.products} product(s). Imported into the wrong company? <button type="button" class="btn sm danger" id="pr-remove">Remove everything imported</button></div>` : ''; })()}</div>
     <div id="pr-out"></div>`;
   $('#pr-set', el).onsubmit = e => {
     e.preventDefault();
@@ -299,6 +324,14 @@ route('/control/procurement', (el) => {
     Object.assign(s, { enabled: v.enabled, bankId: v.bankId, cashId: v.cashId });
     DB.log('Updated', 'Procurement sync settings', DB.data.settings.company); DB.save(); UI.toast('Saved', 'ok'); render();
   };
+  const rm = $('#pr-remove', el);
+  if (rm) rm.onclick = () => UI.modal('Remove imported data', `<p>This takes everything the Procurement app import created out of <b>${E(DB.data.settings.company)}</b>: its invoices, bills, quotations, receipts and payments, client contracts and claims, jobs, price-list products, and contacts it added. Nothing you entered yourself is touched; a document that has a payment you recorded here is voided instead of deleted. The import is switched off for this company.</p>${UI.field('Type REMOVE to confirm', UI.input('confirm', ''))}`, {
+    submitLabel: 'Remove', onSubmit: v => {
+      if (v.confirm !== 'REMOVE') throw new Error('Type REMOVE in capital letters to confirm');
+      const kept = PROC.removeAll();
+      UI.toast(kept.length ? `Removed. Voided instead of deleted (had payments): ${kept.join(', ')}` : 'Imported data removed', 'ok'); render();
+    },
+  });
   const out = $('#pr-out', el);
   const show = async () => {
     out.innerHTML = '<div class="card"><p class="muted">Reading the feed from Google Drive…</p></div>';
