@@ -414,6 +414,7 @@ const Sync = {
         Sync.lastPull = Date.now();
         Sync.setStatus('ok', '');
         if (typeof Claims !== 'undefined') Claims.auto();
+        if (typeof Recurring !== 'undefined') Recurring.run();
         await Sync.dailyBackup(link, packed || remote.text).catch(e => console.warn('Backup skipped:', e.message));
         if (cf.length) UI.toast(`Synced. ${cf.length} item(s) were changed on both devices — this device's version was kept. See Control Panel → Sync.`, 'err');
         if (dups.length) UI.toast(`Same number used on two devices: ${dups.join(', ')}. Please renumber one of them.`, 'err');
@@ -479,7 +480,7 @@ const Sync = {
 
   init() {
     Sync.setStatus(Sync.enabled() ? (Store() === GDrive && !GDrive.token() ? 'auth' : 'ok') : 'off');
-    if (!Sync.enabled()) return;
+    if (!Sync.enabled()) { if (typeof Recurring !== 'undefined') setTimeout(() => Recurring.run(), 800); return; }
     if (Store() === GDrive) GDrive.loadLib().catch(() => {});   // ready for a quick sign-in tap
     setTimeout(() => Sync.run(), 1200);
     if (Sync.wired) return;

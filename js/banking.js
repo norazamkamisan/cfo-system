@@ -15,19 +15,49 @@ function accountModal(a) {
   </div>`, {
     onSubmit(v) {
       if (!v.name) throw new Error('Account name is required');
-      Object.assign(a, v, { openingBalance: U.num(v.openingBalance) });
-      if (!a.id) a.id = U.uid();
-      let gl = a.glAccountId && C.gl(a.glAccountId);
-      if (!gl) { gl = { id: 'a-bank-' + a.id, code: nextBankCode(DB.data), name: a.name, type: 'asset', sys: 'bank', cf: 'cash', active: true }; DB.data.accounts.push(gl); a.glAccountId = gl.id; }
-      gl.name = a.name;
-      DB.upsert('bankAccounts', a, 'Bank Account');
+      saveBankAccount(Object.assign(a, v, { openingBalance: U.num(v.openingBalance) }));
       UI.toast('Account saved', 'ok'); render();
+    },
+  });
+}
+/** Save a bank / cash account together with its own GL account. */
+function saveBankAccount(a) {
+  if (!a.id) a.id = U.uid();
+  let gl = a.glAccountId && C.gl(a.glAccountId);
+  if (!gl) { gl = { id: 'a-bank-' + a.id, code: nextBankCode(DB.data), name: a.name, type: 'asset', sys: 'bank', cf: 'cash', active: true }; DB.data.accounts.push(gl); a.glAccountId = gl.id; }
+  gl.name = a.name;
+  return DB.upsert('bankAccounts', a, 'Bank Account');
+}
+/** Set up all bank & cash accounts in one go. */
+function bankBulkModal() {
+  const row = (x = {}) => `<tr><td><input data-f="name" value="${E(x.name || '')}" placeholder="e.g. Maybank Current"></td><td><input data-f="bank" value="${E(x.bank || '')}" placeholder="Maybank / Cash"></td><td><input data-f="accountNo" value="${E(x.accountNo || '')}"></td><td><input data-f="openingBalance" type="number" step="0.01" class="right" style="width:120px" value="${E(x.openingBalance ?? '')}" placeholder="0.00"></td><td><button type="button" class="btn link" data-rm>✕</button></td></tr>`;
+  const ideas = [{ name: 'Current Account', bank: '' }, { name: 'Savings Account', bank: '' }, { name: 'Petty Cash', bank: 'Cash' }];
+  UI.modal('Add bank & cash accounts', `<p class="small muted">One row per account. Leave a row empty to skip it. The opening balance is what the account held on the opening date.</p>
+    <div class="form-grid">${UI.field('Opening date (same for all)', UI.input('openingDate', DB.data.openingBalances.date || U.today(), 'type="date"'))}</div>
+    <div class="table-wrap mt"><table class="lines-table"><thead><tr><th>Account name *</th><th>Bank</th><th>Account no.</th><th class="num">Opening balance</th><th></th></tr></thead>
+      <tbody id="bk-rows">${ideas.map(row).join('')}</tbody></table></div>
+    <button type="button" class="btn sm mt" id="bk-add">+ Row</button>`, {
+    wide: true, submitLabel: 'Save accounts',
+    onMount(m) {
+      $('#bk-add', m).onclick = () => $('#bk-rows', m).insertAdjacentHTML('beforeend', row());
+      $('#bk-rows', m).addEventListener('click', e => { if (e.target.closest('[data-rm]')) e.target.closest('tr').remove(); });
+      $$('#bk-rows [data-f=name]', m).forEach(i => { i.value = ''; });     // the ideas are placeholders, not data
+      $$('#bk-rows [data-f=name]', m).forEach((i, n) => { i.placeholder = ideas[n].name; });
+    },
+    onSubmit(v, form) {
+      const rows = $$('#bk-rows tr', form).map(tr => Object.fromEntries($$('[data-f]', tr).map(i => [i.dataset.f, i.value.trim()]))).filter(x => x.name);
+      if (!rows.length) throw new Error('Type at least one account name');
+      const names = DB.data.bankAccounts.map(b => b.name.toLowerCase());
+      const dup = rows.find(x => names.includes(x.name.toLowerCase()));
+      if (dup) throw new Error(`"${dup.name}" already exists`);
+      rows.forEach(x => saveBankAccount({ name: x.name, bank: x.bank, accountNo: x.accountNo, openingBalance: U.num(x.openingBalance), openingDate: v.openingDate }));
+      UI.toast(`${rows.length} account(s) added`, 'ok'); render();
     },
   });
 }
 
 route('/banking/accounts', (el, q) => {
-  el.innerHTML = `${UI.pageHead('Bank Accounts', [['Transactions', '#/transactions']], `<button class="btn primary" id="new">+ New Account</button>`)}
+  el.innerHTML = `${UI.pageHead('Bank Accounts', [['Transactions', '#/transactions']], `<button class="btn" id="bulk">+ Add several accounts</button><button class="btn primary" id="new">+ New Account</button>`)}
     <div class="card">${UI.table([
       { label: 'Account', render: a => `<b>${E(a.name)}</b><div class="small muted">GL ${E(C.gl(a.glAccountId)?.code || '')}</div>` },
       { label: 'Bank', render: a => E(a.bank) },
@@ -41,6 +71,7 @@ route('/banking/accounts', (el, q) => {
       foot: DB.data.bankAccounts.length ? `<tr><td colspan="5">${E(t('Total'))}</td><td class="num">${U.amt(C.totalCash())}</td><td></td></tr>` : '',
     })}</div>`;
   $('#new', el).onclick = () => accountModal();
+  $('#bulk', el).onclick = bankBulkModal;
   $$('[data-edit]', el).forEach(b => b.onclick = () => accountModal({ ...DB.get('bankAccounts', b.dataset.edit) }));
   $$('[data-del]', el).forEach(b => b.onclick = () => {
     const a = DB.get('bankAccounts', b.dataset.del);

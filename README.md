@@ -53,6 +53,13 @@ pdf.js for PDFs with text). It fills in the merchant, date, receipt no., tax and
 downloads once on first use, so you need to be online the first time. The same fallback is used on the A.I Scan page
 (**🔍 Read text (free)**).
 
+## Recurring transactions
+**Transactions → Recurring Transactions** holds each regular payment or receipt (rent, TNB, Unifi, salaries, loan instalments,
+subscriptions, retainer invoices). Set it up once with the amount, account and schedule (every n months / weeks / years,
+day of month; 31 = last day). **Automatic** items are posted on their date, catching up any missed periods. **Ask me first**
+items wait under *Due* with the usual amount filled in, for you to post or skip. Each entry has a fixed id per item and
+date, so PC and phone never create it twice. **Bank Accounts → + Add several accounts** sets up all bank and cash accounts in one form.
+
 ## Publishing updates
 After changing files: `git add -A`, `git commit -m "…"`, `git push`. GitHub Pages republishes in about a minute,
 and installed apps pick up the new version the next time they're opened online.

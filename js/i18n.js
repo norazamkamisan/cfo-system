@@ -20,6 +20,7 @@ const DICT = {
   'Control Panel': ['Panel Kawalan', '控制面板', '控制面板'],
   'A.I Scan': ['Imbasan A.I', 'A.I 扫描', 'A.I 掃描'],
   'Claims': ['Tuntutan', '报销', '報銷'],
+  'Recurring Transactions': ['Transaksi Berulang', '定期交易', '定期交易'],
   'Waiting for approval': ['Menunggu kelulusan', '待审批', '待審批'],
   'Approved': ['Diluluskan', '已批准', '已批准'],
   'Rejected': ['Ditolak', '已拒绝', '已拒絕'],

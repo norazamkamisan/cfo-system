@@ -41,7 +41,7 @@ const MENU = [
     { label: 'Create New', items: [['Purchase Order', '#/docs/purchaseOrder/new'], ['Receive Item', '#/docs/receiveItem/new'], ['Bill / Self-billed Invoice', '#/docs/bill/new'], ['Credit Note / Self-billed Credit Note', '#/docs/purchaseCreditNote/new'], ['Debit Note / Self-billed Debit Note', '#/docs/purchaseDebitNote/new'], ['Payment', '#/purchases?new=pay'], ['Refund', '#/purchases?new=refund-in']] },
   ] },
   { label: 'Transactions', items: [
-    { label: 'Transactions List', href: '#/transactions' }, { label: 'Bank Accounts', href: '#/banking/accounts' }, '-',
+    { label: 'Transactions List', href: '#/transactions' }, { label: 'Bank Accounts', href: '#/banking/accounts' }, { label: 'Recurring Transactions', href: '#/recurring' }, '-',
     { label: 'Create New', items: [['Deposit', '#/transactions?new=in'], ['Withdrawal', '#/transactions?new=out'], ['Transfer', '#/transactions?new=transfer'], ['Journal', '#/transactions/journal/new']] },
   ] },
   { label: 'Products & Services', items: [
@@ -178,6 +178,8 @@ function notifications() {
   const today = U.today();
   const cl = DB.data.claims.filter(c => c.status === 'pending').length;
   if (cl) n.push([`${cl} claim(s) waiting for your approval`, '#/claims', 'amber']);
+  const rd = typeof Recurring !== 'undefined' ? Recurring.due().length : 0;
+  if (rd) n.push([`${rd} recurring transaction(s) due — post or skip`, '#/recurring', 'amber']);
   const od = C.openPayables('sales').filter(d => C.status(d) === 'overdue');
   if (od.length) n.push([`${od.length} overdue sales invoice(s) — ${U.money(U.sum(od, d => C.balance(d) * C.rate(d)))}`, '#/reports/ageing/ar-details', 'red']);
   const bills = C.openPayables('purchases').filter(d => C.balance(d) > 0.005 && d.dueDate && d.dueDate <= U.addDays(today, 7));

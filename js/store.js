@@ -173,6 +173,7 @@ function defaultData() {
     reconciliations: [], reconciled: {}, taxFilings: [], budgets: [],
     openingBalances: { date: '', lines: [] },
     integrations: { aiKey: '', aiModel: 'claude-opus-5-5' },
+    recurring: [],
     claims: [], claimSettings: { autoScan: true, claimantId: '', postAs: 'claim', accountId: '', bankId: '', folderId: '', folderUrl: '' },
     audit: [], counters: {},
   };
