@@ -273,9 +273,9 @@ route('/contracts/:id', (el, q, id) => {
       { label: 'Invoice', render: c => docOf(c) ? `<a href="#/doc/${E(c.docId)}">${E(docOf(c).number)}</a> ${U.amt(C.total(docOf(c)))}` : '' },
       { label: 'Balance', cls: 'num', render: c => docOf(c) && CC.live(docOf(c)) ? U.amt(C.balance(docOf(c))) : '' },
       { label: 'Status', render: c => c.status === 'certified' ? (C.balance(docOf(c) || {}) > 0.005 ? '<span class="badge amber">Invoiced · unpaid</span>' : '<span class="badge green">Invoiced · received</span>') : c.status === 'rejected' ? '<span class="badge red">Rejected</span>' : '<span class="badge blue">Awaiting certificate</span>' },
-      { label: '', cls: 'num', render: c => c.status === 'submitted' ? `<button class="btn sm primary" data-cert="${E(c.id)}">Certified…</button> <button class="btn sm" data-cedit="${E(c.id)}">${E(t('Edit'))}</button> <button class="btn sm" data-rej="${E(c.id)}">Rejected</button>`
+      { label: '', cls: 'num', render: c => (c.status !== 'rejected' ? `<a class="btn sm" href="#/contracts/${E(cc.id)}/claim/${E(c.id)}" title="Printable statement">🖨</a> ` : '') + (c.status === 'submitted' ? `<button class="btn sm primary" data-cert="${E(c.id)}">Certified…</button> <button class="btn sm" data-cedit="${E(c.id)}">${E(t('Edit'))}</button> <button class="btn sm" data-rej="${E(c.id)}">Rejected</button>`
         : c.status === 'certified' ? `${C.balance(docOf(c) || {}) > 0.005 ? `<button class="btn sm primary" data-rcv="${E(c.docId)}">Receive</button> ` : ''}<button class="btn sm" data-undo="${E(c.id)}">Undo</button>`
-          : `<button class="btn sm" data-reopen="${E(c.id)}">Reopen</button>` },
+          : `<button class="btn sm" data-reopen="${E(c.id)}">Reopen</button>`) },
     ], claims, { empty: 'No progress claims yet — click "+ Progress Claim".' })}</div></div>
     <div class="card"><h2>Variation orders</h2><div class="mt">${UI.table([
       { label: 'VO', render: v => E(v.ref) }, { label: 'Date', render: v => U.fdate(v.date) }, { label: 'Description', render: v => E(v.description || '') },

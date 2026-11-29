@@ -70,6 +70,11 @@ Cr Contract Revenue (+ SST), Dr Retention Receivable, Dr Accounts Receivable. **
 Each contract tracks certified to date and % complete, retention held, received, outstanding and balance to bill. The bell
 reminds you about claims still waiting for a certificate after 14 days.
 
+**Printable statements:** the 🖨 button on each claim opens a print-ready statement on your letterhead. For clients it is a
+*Progress Claim*; for subcontractors it is a *Payment Certificate*, or an *Interim Valuation* before certification. It shows
+contract sum, VOs, work done to date, cumulative retention, previously certified, amount due this claim, SST and total, plus
+the claim history and signature blocks. Print it or save it as a PDF.
+
 ## Recurring transactions
 **Transactions → Recurring Transactions** holds each regular payment or receipt (rent, TNB, Unifi, salaries, loan instalments,
 subscriptions, retainer invoices). Set it up once with the amount, account and schedule (every n months / weeks / years,

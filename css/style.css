@@ -327,7 +327,7 @@ table.fin td.ind { padding-left: 28px; }
 /* ---------- Print ---------- */
 @media print {
   body { background: #fff; }
-  .sidebar, .topbar, .no-print, .toasts, .modal-back { display: none !important; }
+  .sidebar, .topbar, .menubar-wrap, .no-print, .toasts, .modal-back { display: none !important; }
   .main { margin: 0; }
   .view { padding: 0; max-width: none; }
   .paper { border: 0; box-shadow: none; padding: 0; }
