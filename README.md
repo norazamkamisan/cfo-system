@@ -62,6 +62,14 @@ retention** (half at practical completion, the balance after the defects liabili
 Each contract shows contract + VOs, certified to date and % complete, retention held, paid, owing and balance to complete.
 **Undo** voids the latest certified claim's Bill, as long as it has not been paid.
 
+## Client contracts (progress billing)
+**Sales → Client Contracts** is the sales-side version of Subcontracts, for when you are the contractor. You record the contract
+sum, VOs (approved or pending; only approved VOs count) and the client's retention % and limit. Submit a progress claim with
+the work done to date. When the client's certificate comes back, click **Certified…** and the app raises the Invoice:
+Cr Contract Revenue (+ SST), Dr Retention Receivable, Dr Accounts Receivable. **Claim retention** invoices the retention release.
+Each contract tracks certified to date and % complete, retention held, received, outstanding and balance to bill. The bell
+reminds you about claims still waiting for a certificate after 14 days.
+
 ## Recurring transactions
 **Transactions → Recurring Transactions** holds each regular payment or receipt (rent, TNB, Unifi, salaries, loan instalments,
 subscriptions, retainer invoices). Set it up once with the amount, account and schedule (every n months / weeks / years,

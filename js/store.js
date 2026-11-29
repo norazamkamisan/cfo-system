@@ -178,6 +178,7 @@ function defaultData() {
     integrations: { aiKey: '', aiModel: 'claude-opus-5-5' },
     recurring: [],
     subcontracts: [], subconClaims: [],
+    clientContracts: [], clientClaims: [],
     claims: [], claimSettings: { autoScan: true, claimantId: '', postAs: 'claim', accountId: '', bankId: '', folderId: '', folderUrl: '' },
     audit: [], counters: {},
   };
@@ -208,6 +209,8 @@ function migrate(d) {
   // subcontract accounts
   if (!d.accounts.some(a => a.sys === 'subcon')) d.accounts.push({ id: 'a-5300', code: d.accounts.some(a => a.code === '5300') ? '5310' : '5300', name: 'Subcontract Costs', type: 'cogs', sys: 'subcon', cf: '', active: true });
   if (!d.accounts.some(a => a.sys === 'retPay')) d.accounts.push({ id: 'a-2250', code: d.accounts.some(a => a.code === '2250') ? '2260' : '2250', name: 'Retention Payable', type: 'liability', sys: 'retPay', cf: '', active: true });
+  if (!d.accounts.some(a => a.sys === 'retRec')) d.accounts.push({ id: 'a-1120', code: d.accounts.some(a => a.code === '1120') ? '1130' : '1120', name: 'Retention Receivable', type: 'asset', sys: 'retRec', cf: '', active: true });
+  if (!d.accounts.some(a => a.sys === 'contractRev')) d.accounts.push({ id: 'a-4200', code: d.accounts.some(a => a.code === '4200') ? '4210' : '4200', name: 'Contract Revenue', type: 'income', sys: 'contractRev', cf: '', active: true });
   // every bank account needs its own GL account
   d.bankAccounts.forEach(b => {
     if (!b.glAccountId || !d.accounts.some(a => a.id === b.glAccountId)) {

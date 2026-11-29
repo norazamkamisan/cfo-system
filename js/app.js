@@ -33,7 +33,7 @@ function render() {
 const MENU = [
   { label: 'Dashboard', href: '#/' },
   { label: 'Sales', items: [
-    { label: 'Sales List', href: '#/sales' }, '-',
+    { label: 'Sales List', href: '#/sales' }, { label: 'Client Contracts', href: '#/contracts' }, '-',
     { label: 'Create New', items: [['Quote', '#/docs/quotation/new'], ['Sale Order', '#/docs/salesOrder/new'], ['Invoice', '#/docs/invoice/new'], ['Credit Note', '#/docs/creditNote/new'], ['Debit Note', '#/docs/salesDebitNote/new'], ['Payment', '#/sales?new=receive'], ['Refund', '#/sales?new=refund-out']] },
   ] },
   { label: 'Purchases', items: [
@@ -178,6 +178,8 @@ function notifications() {
   const today = U.today();
   const cl = DB.data.claims.filter(c => c.status === 'pending').length;
   if (cl) n.push([`${cl} claim(s) waiting for your approval`, '#/claims', 'amber']);
+  const cw = typeof CC !== 'undefined' ? CC.awaiting().filter(c => c.date && c.date <= U.addDays(today, -14)).length : 0;
+  if (cw) n.push([`${cw} client progress claim(s) sent over 14 days ago — chase the certificate`, '#/contracts', 'amber']);
   const sp = typeof SC !== 'undefined' ? SC.pending().length : 0;
   if (sp) n.push([`${sp} subcontractor progress claim(s) to certify`, '#/subcontracts', 'amber']);
   const rd = typeof Recurring !== 'undefined' ? Recurring.due().length : 0;
