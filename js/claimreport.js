@@ -99,3 +99,59 @@ route('/reports/progress-claims', (el, q) => {
   set('#f-side', 'side'); set('#f-st', 'status'); set('#f-job', 'job'); set('#f-closed', 'closed', i => (i.checked ? '1' : ''));
   R.finish(el, 'progress-claims');
 });
+
+/* ---------------- Dashboard: Contracts section ---------------- */
+function contractsDashboard() {
+  const cks = DB.data.clientContracts.filter(k => k.status !== 'closed');
+  const sks = DB.data.subcontracts.filter(k => k.status !== 'closed');
+  if (!cks.length && !sks.length) return '';
+  const sum = (list, f) => U.r2(U.sum(list, f));
+  const today = U.today();
+  const days = d => Math.max(0, Math.round((new Date(today) - new Date(d)) / 864e5));
+  const cValue = sum(cks, CC.adjusted), cCert = sum(cks, CC.certifiedToDate);
+
+  // things that need you
+  const todo = [];
+  DB.data.clientClaims.filter(c => c.status === 'submitted').forEach(c => {
+    const k = CC.get(c.contractId); if (!k || k.status === 'closed') return;
+    const f = claimFigures(CC, k, c), age = days(c.date);
+    todo.push({ pri: age > 14 ? 1 : 3, href: `#/contracts/${k.id}`, what: `${k.number} ${c.label} — awaiting client's certificate`, who: C.contactName(k.contactId), amt: f.total, note: `${age} day(s)`, cls: age > 14 ? 'red' : 'blue' });
+  });
+  DB.data.subconClaims.filter(c => c.status === 'submitted').forEach(c => {
+    const k = SC.get(c.subcontractId); if (!k || k.status === 'closed') return;
+    todo.push({ pri: 2, href: `#/subcontracts/${k.id}`, what: `${k.number} ${c.label} — certify subcon claim`, who: C.contactName(k.contactId), amt: claimFigures(SC, k, c).total, note: `${days(c.date)} day(s)`, cls: 'amber' });
+  });
+  const unpaid = (side, M, list, coll, key) => list.forEach(k => M.claims(k).filter(c => c.status === 'certified').forEach(c => {
+    const d = DB.get('docs', c.docId);
+    if (!d || d.status === 'void' || C.balance(d) <= 0.005) return;
+    const overdue = d.dueDate && d.dueDate < today;
+    todo.push({ pri: overdue ? (side === 'client' ? 1 : 2) : 4, href: `#/doc/${d.id}`, what: `${k.number} ${c.label} — ${side === 'client' ? 'collect from client' : 'pay subcon'} (${d.number})`, who: C.contactName(k.contactId), amt: C.balance(d), note: overdue ? `overdue ${days(d.dueDate)} day(s)` : `due ${U.fdate(d.dueDate)}`, cls: overdue ? 'red' : '' });
+  }));
+  unpaid('client', CC, cks); unpaid('subcon', SC, sks);
+  todo.sort((a, b) => a.pri - b.pri || b.amt - a.amt);
+
+  const bar = (s, M, k) => {
+    const p = M.pct(k);
+    return `<a href="#/${s === 'client' ? 'contracts' : 'subcontracts'}/${E(k.id)}" style="display:block;text-decoration:none;color:inherit;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;gap:8px" class="small"><span><b>${E(k.number)}</b> ${E(C.contactName(k.contactId))} · <span class="muted">${E(k.title)}</span></span><span>${p}% · ${U.amt(M.certifiedToDate(k))} / ${U.amt(M.adjusted(k))}</span></div>
+      <div style="height:8px;background:var(--grey-bg);border-radius:5px;overflow:hidden;margin-top:3px"><div style="height:100%;width:${Math.min(100, p)}%;background:${s === 'client' ? '#16a34a' : 'var(--accent)'}"></div></div></a>`;
+  };
+  const bars = [...cks.map(k => bar('client', CC, k)), ...sks.map(k => bar('subcon', SC, k))];
+
+  return `<div class="card"><div class="card-head"><h2>Contracts & progress claims</h2><div class="spacer"></div><a href="#/reports/progress-claims">Progress Claims Report →</a></div>
+    <div class="kpis mt">
+      ${cks.length ? `<div class="kpi"><div class="lbl">Client contracts (incl. VOs)</div><div class="val">${U.money(cValue)}</div><div class="sub">${cks.length} active · ${cValue ? Math.round(cCert / cValue * 1000) / 10 : 0}% certified</div></div>
+      <div class="kpi"><div class="lbl">Outstanding from clients</div><div class="val">${U.money(sum(cks, CC.outstanding))}</div><div class="sub">Balance to bill ${U.amt(U.r2(cValue - cCert))}</div></div>
+      <div class="kpi"><div class="lbl">Retention held by clients</div><div class="val">${U.money(sum(cks, CC.retentionHeld))}</div><div class="sub">To claim back later</div></div>` : ''}
+      ${sks.length ? `<div class="kpi"><div class="lbl">Owing to subcons</div><div class="val">${U.money(sum(sks, SC.owing))}</div><div class="sub">${sks.length} active subcontract(s)</div></div>
+      <div class="kpi"><div class="lbl">Retention held from subcons</div><div class="val">${U.money(sum(sks, SC.retentionHeld))}</div><div class="sub">To release later</div></div>` : ''}
+    </div>
+    <div class="grid g2 mt">
+      <div><h3 style="margin:0 0 10px">Progress</h3>${bars.slice(0, 8).join('')}${bars.length > 8 ? `<a class="small" href="#/reports/progress-claims">+ ${bars.length - 8} more…</a>` : ''}</div>
+      <div><h3 style="margin:0 0 10px">Needs attention</h3>${UI.table([
+        { label: 'Item', render: x => `<a href="${x.href}">${E(x.what)}</a><div class="small muted">${E(x.who)}</div>` },
+        { label: 'Amount', cls: 'num', render: x => U.amt(x.amt) },
+        { label: '', render: x => `<span class="badge ${x.cls}">${E(x.note)}</span>` },
+      ], todo.slice(0, 8), { empty: 'Nothing waiting 🎉' })}</div>
+    </div></div>`;
+}

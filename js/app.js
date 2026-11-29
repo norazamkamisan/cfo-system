@@ -387,6 +387,7 @@ route('/', (el, q) => {
             { label: 'Balance', cls: 'num', render: a => `<b>${U.amt(C.bankBalance(a.id))}</b>` },
           ], DB.data.bankAccounts, { empty: 'No bank accounts yet.', foot: DB.data.bankAccounts.length ? `<tr><td colspan="2">${E(t('Total'))}</td><td class="num">${U.amt(C.totalCash())}</td></tr>` : '' })}</div>
       </div>
+      ${typeof contractsDashboard === 'function' ? contractsDashboard() : ''}
       <div class="grid g2">
         <div class="card"><div class="card-head"><h2>Overdue invoices</h2><div class="spacer"></div><a href="#/reports/ageing/ar-summary">${E(t('Ageing Report'))} →</a></div>
           ${UI.table([
