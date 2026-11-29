@@ -53,6 +53,15 @@ pdf.js for PDFs with text). It fills in the merchant, date, receipt no., tax and
 downloads once on first use, so you need to be online the first time. The same fallback is used on the A.I Scan page
 (**🔍 Read text (free)**).
 
+## Subcontracts and progress claims
+**Purchases → Subcontracts** is a register of subcontracts: the subcontractor, the project (job), contract sum, retention %
+and its limit, the defects liability period and variation orders. For each progress claim you record the work done to date
+(an amount or %) and then **certify** it. The app works out *this claim = certified to date − previously certified*, deducts
+retention, adds tax and creates the Bill: Dr Subcontract Costs, Cr Retention Payable, Cr Accounts Payable. **Release
+retention** (half at practical completion, the balance after the defects liability period) creates a Bill to pay it out.
+Each contract shows contract + VOs, certified to date and % complete, retention held, paid, owing and balance to complete.
+**Undo** voids the latest certified claim's Bill, as long as it has not been paid.
+
 ## Recurring transactions
 **Transactions → Recurring Transactions** holds each regular payment or receipt (rent, TNB, Unifi, salaries, loan instalments,
 subscriptions, retainer invoices). Set it up once with the amount, account and schedule (every n months / weeks / years,

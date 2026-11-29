@@ -37,7 +37,7 @@ const MENU = [
     { label: 'Create New', items: [['Quote', '#/docs/quotation/new'], ['Sale Order', '#/docs/salesOrder/new'], ['Invoice', '#/docs/invoice/new'], ['Credit Note', '#/docs/creditNote/new'], ['Debit Note', '#/docs/salesDebitNote/new'], ['Payment', '#/sales?new=receive'], ['Refund', '#/sales?new=refund-out']] },
   ] },
   { label: 'Purchases', items: [
-    { label: 'Purchases List', href: '#/purchases' }, '-',
+    { label: 'Purchases List', href: '#/purchases' }, { label: 'Subcontracts', href: '#/subcontracts' }, '-',
     { label: 'Create New', items: [['Purchase Order', '#/docs/purchaseOrder/new'], ['Receive Item', '#/docs/receiveItem/new'], ['Bill / Self-billed Invoice', '#/docs/bill/new'], ['Credit Note / Self-billed Credit Note', '#/docs/purchaseCreditNote/new'], ['Debit Note / Self-billed Debit Note', '#/docs/purchaseDebitNote/new'], ['Payment', '#/purchases?new=pay'], ['Refund', '#/purchases?new=refund-in']] },
   ] },
   { label: 'Transactions', items: [
@@ -178,6 +178,8 @@ function notifications() {
   const today = U.today();
   const cl = DB.data.claims.filter(c => c.status === 'pending').length;
   if (cl) n.push([`${cl} claim(s) waiting for your approval`, '#/claims', 'amber']);
+  const sp = typeof SC !== 'undefined' ? SC.pending().length : 0;
+  if (sp) n.push([`${sp} subcontractor progress claim(s) to certify`, '#/subcontracts', 'amber']);
   const rd = typeof Recurring !== 'undefined' ? Recurring.due().length : 0;
   if (rd) n.push([`${rd} recurring transaction(s) due — post or skip`, '#/recurring', 'amber']);
   const od = C.openPayables('sales').filter(d => C.status(d) === 'overdue');
