@@ -94,6 +94,14 @@ Procurement app data*. Review the changes and click **Apply**. The mapping:
 Every record keeps its source id, so re-imports update records instead of duplicating them, and rows removed in the
 Procurement app void the matching record. The bell shows when a newer feed has changes waiting.
 
+## Import payments (commitments)
+**Control Panel → Import Payments** reads the newest *cfo-import-….json* in Google Drive › CFO System, or a file you
+choose. Each company sees only its own rows: rent, loan and hire-purchase repayments, utilities, KWSP/SOCSO/EIS, CP204
+and PCB. Bank payments become Withdrawals. Payments made by the director, or by a related company, become Journals
+(Cr Amount Due to Directors, or Cr Amount Due to Related Companies). Each loan gets its own liability account, with an
+opening-balance journal. Payments that look already recorded (same amount within 7 days) are flagged and unticked, and
+re-applying never duplicates.
+
 ## Recurring transactions
 **Transactions → Recurring Transactions** holds each regular payment or receipt (rent, TNB, Unifi, salaries, loan instalments,
 subscriptions, retainer invoices). Set it up once with the amount, account and schedule (every n months / weeks / years,
