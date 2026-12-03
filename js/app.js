@@ -144,7 +144,7 @@ function isDocSide(path, li) {
 function buildTopbar() {
   $('#user-menu-list').innerHTML = `
     <li><a href="#" data-u="profile">${E(t('My Profile'))}</a></li>
-    <li><a href="#" data-u="password">${E(t('Change Password'))}</a></li>
+    <li><a href="#" data-u="password">${E(t("Screen lock (doesn't encrypt data on this device)"))}</a></li>
     <li><a href="#/reports/audit?user=me">${E(t('My Transactions'))}</a></li>
     <li class="sep"></li>
     <li><a href="#" data-u="company">${E(t('Switch Company'))}</a></li>
@@ -177,6 +177,10 @@ function initTopbar() {
 function notifications() {
   const n = [];
   const today = U.today();
+  if (typeof Sync !== 'undefined' && Sync.connected()) {
+    if (Sync.passProblem()) n.push(['Sync is stopped: set a sync passphrase of 12+ characters (encryption is required)', '#/control/sync', 'red']);
+    if (GScript.outdated()) n.push([`Update the Google Drive helper to version ${HELPER_MIN} (Control Panel → Sync)`, '#/control/sync', 'amber']);
+  }
   const cl = DB.data.claims.filter(c => c.status === 'pending').length;
   if (cl) n.push([`${cl} claim(s) waiting for your approval`, '#/claims', 'amber']);
   const cw = typeof CC !== 'undefined' ? CC.awaiting().filter(c => c.date && c.date <= U.addDays(today, -14)).length : 0;
@@ -224,8 +228,8 @@ function profileModal() {
 }
 function passwordModal() {
   const a = Auth.get();
-  UI.modal('Change Password', `
-    <div class="alert info small">The password locks this app on this computer when you log out or reopen the browser. Leave the new password blank to remove the lock. <b>Note:</b> this is a privacy lock, not encryption — keep regular backups.</div>
+  UI.modal(t("Screen lock (doesn't encrypt data on this device)"), `
+    <div class="alert info small">The password locks the screen of this app on this device when you log out or reopen the browser. Leave the new password blank to remove the lock. <b>Note:</b> this is a screen lock only. It does <b>not</b> encrypt the data stored on this device. Keep regular backups.</div>
     <div class="form-grid">
       ${a.hash ? UI.field('Current password', UI.input('current', '', 'type="password" autocomplete="current-password"'), 'full') : ''}
       ${UI.field('New password', UI.input('pw', '', 'type="password" autocomplete="new-password"'))}
@@ -436,7 +440,10 @@ route('/settings', () => { location.replace('#/control/profile'); });
 
 /* ---------------- Boot ---------------- */
 window.addEventListener('DOMContentLoaded', () => {
+  Device.migrateAll();           // A.I key: out of every company's books, into this device's settings
   DB.load();
+  // Print buttons (no inline onclick: the Content-Security-Policy blocks inline script)
+  document.addEventListener('click', e => { if (e.target.closest('[data-print]')) { e.preventDefault(); window.print(); } });
   document.documentElement.lang = I18N.lang();
   buildMenu();
   initTopbar();

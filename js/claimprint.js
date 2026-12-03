@@ -99,7 +99,7 @@ function claimPrintPage(side, el, kid, cid) {
   const k = M.get(kid), cl = DB.get(side === 'client' ? 'clientClaims' : 'subconClaims', cid);
   const back = side === 'client' ? '#/contracts/' : '#/subcontracts/';
   if (!k || !cl) { location.hash = back.slice(0, -1); return; }
-  el.innerHTML = `<div class="no-print">${UI.pageHead(`${k.number} ${cl.label} statement`, [[side === 'client' ? 'Client Contracts' : 'Subcontracts', back.slice(0, -1)], [k.number, back + k.id]], `<button class="btn primary" onclick="window.print()">${E(t('Print / PDF'))}</button>`)}</div>
+  el.innerHTML = `<div class="no-print">${UI.pageHead(`${k.number} ${cl.label} statement`, [[side === 'client' ? 'Client Contracts' : 'Subcontracts', back.slice(0, -1)], [k.number, back + k.id]], `<button class="btn primary" data-print>${E(t('Print / PDF'))}</button>`)}</div>
     ${claimStatementHtml(side, k, cl)}`;
 }
 route('/contracts/:id/claim/:cid', (el, q, id, cid) => claimPrintPage('client', el, id, cid));

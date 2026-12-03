@@ -141,7 +141,7 @@ const UI = {
     const cr = crumbs ? `<div class="crumbs">${crumbs.map(([l, h]) => h ? `<a href="${h}">${E(t(l))}</a>` : E(t(l))).join(' / ')}</div>` : '';
     return `<div class="page-head"><div>${cr}<h1>${E(t(title))}</h1></div><div class="spacer"></div><div class="btn-row no-print">${actions}</div></div>`;
   },
-  reportActions() { return `<button class="btn" data-export>${E(t('Export CSV'))}</button><button class="btn" onclick="window.print()">${E(t('Print'))}</button>`; },
+  reportActions() { return `<button class="btn" data-export>${E(t('Export CSV'))}</button><button class="btn" data-print>${E(t('Print'))}</button>`; },
   bindExport(root, name) { const b = $('[data-export]', root); if (b) b.onclick = () => UI.exportTables(root, name); },
 
   dateFilter(from, to, extra = '') {

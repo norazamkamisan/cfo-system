@@ -410,7 +410,7 @@ route('/doc/:id', (el, q, id) => {
   }
   if (ty.isCredit && !isVoid && C.creditRemaining(d) > 0.005) A.push(`<button class="btn primary" id="refund">${d.type === 'creditNote' ? 'Refund Customer' : 'Record Supplier Refund'}</button>`);
   A.push(`<button class="btn" id="copy">Duplicate</button>`);
-  A.push(`<button class="btn" onclick="window.print()">${E(t('Print / PDF'))}</button>`);
+  A.push(`<button class="btn" data-print>${E(t('Print / PDF'))}</button>`);
   if ((ty.payable || ty.isCredit || ty.stock) && !isVoid) A.push(`<button class="btn danger" id="void">${E(t('Void'))}</button>`);
   A.push(`<button class="btn danger" id="del">${E(t('Delete'))}</button>`);
 

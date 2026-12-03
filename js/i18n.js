@@ -153,6 +153,7 @@ const DICT = {
   'Integrated Apps': ['Aplikasi Bersepadu', '集成应用', '整合應用'],
   'My Profile': ['Profil Saya', '我的资料', '我的資料'],
   'Change Password': ['Tukar Kata Laluan', '更改密码', '更改密碼'],
+  "Screen lock (doesn't encrypt data on this device)": ['Kunci skrin (tidak menyulitkan data pada peranti ini)', '屏幕锁（不会加密此设备上的数据）', '螢幕鎖（不會加密此裝置上的資料）'],
   'My Transactions': ['Transaksi Saya', '我的交易', '我的交易'],
   'Switch Company': ['Tukar Syarikat', '切换公司', '切換公司'],
   'Change Language': ['Tukar Bahasa', '更改语言', '更改語言'],

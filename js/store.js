@@ -10,6 +10,47 @@ const REG_KEY = 'cfo-companies';
 const AUTH_KEY = 'cfo-auth';
 const LANG_KEY = 'cfo-lang';
 const DATA_VERSION = 2;
+const DEVICE_KEY = 'cfo-device';          // device-only settings (A.I key/model): never synced, exported or backed up
+
+/* ---------------- Device-only settings ----------------
+   Lives in its own localStorage entry, like the sync settings ('cfo-sync'),
+   so it never goes into a company's books, a backup file or a synced copy. */
+const Device = {
+  get() { try { return JSON.parse(localStorage.getItem(DEVICE_KEY)) || {}; } catch (e) { return {}; } },
+  set(o) { try { localStorage.setItem(DEVICE_KEY, JSON.stringify(o)); } catch (e) { /* storage blocked */ } },
+  update(patch) { const o = Object.assign(Device.get(), patch); Device.set(o); return o; },
+  aiKey() { return Device.get().aiKey || ''; },
+  aiModel() { return Device.get().aiModel || 'claude-opus-5-5'; },
+  /** Move an A.I key/model found in company data into this device's settings, then remove it from the data. */
+  adopt(d) {
+    const ig = d && d.integrations;
+    if (!ig || typeof ig !== 'object') return false;
+    if (!('aiKey' in ig) && !('aiModel' in ig)) return false;
+    const cur = Device.get();
+    if (ig.aiKey && !cur.aiKey) { cur.aiKey = String(ig.aiKey); if (ig.aiModel) cur.aiModel = String(ig.aiModel); Device.set(cur); }
+    else if (ig.aiModel && !cur.aiModel && !cur.aiKey) { cur.aiModel = String(ig.aiModel); Device.set(cur); }
+    delete ig.aiKey; delete ig.aiModel;
+    return true;
+  },
+  /** One-time sweep: every company's stored data (and its last-synced copy) on this device. */
+  migrateAll() {
+    let keys = [];
+    try { keys = Registry.get().list.flatMap(c => [c.key, c.key + ':syncbase']); } catch (e) { return; }
+    keys.forEach(k => {
+      try {
+        const raw = localStorage.getItem(k);
+        if (!raw || !/"aiKey"|"aiModel"/.test(raw)) return;
+        const d = JSON.parse(raw);
+        if (Device.adopt(d)) localStorage.setItem(k, JSON.stringify(d));
+      } catch (e) { /* leave unreadable data alone */ }
+    });
+  },
+};
+
+/** Refuse to let an API key leave this device inside the books, a backup or a synced copy. */
+function assertNoSecrets(text, what) {
+  if (/sk-ant-/.test(String(text))) throw new Error(`Stopped: the ${what || 'data'} contains an Anthropic API key (sk-ant-…). The key must stay on this device only. Remove it from any note or field where it was typed, then try again.`);
+}
 
 /* ---------------- Utilities ---------------- */
 const U = {
@@ -55,6 +96,8 @@ const U = {
     return rows.filter(r => r.some(v => v.trim()));
   },
   download(name, content, type = 'text/plain') {
+    try { assertNoSecrets(content, 'export file'); }
+    catch (e) { if (typeof UI !== 'undefined') UI.toast(e.message, 'err'); else alert(e.message); return false; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([content], { type }));
     a.download = name; a.click();
@@ -175,7 +218,7 @@ function defaultData() {
     bankAccounts: [], transactions: [], journals: [], adjustments: [], builds: [], stockTransfers: [], stockCounts: [],
     reconciliations: [], reconciled: {}, taxFilings: [], budgets: [],
     openingBalances: { date: '', lines: [] },
-    integrations: { aiKey: '', aiModel: 'claude-opus-5-5' },
+    integrations: {},          // the A.I key and model are device-only settings (Device), never in the books
     recurring: [],
     subcontracts: [], subconClaims: [],
     clientContracts: [], clientClaims: [],
@@ -190,6 +233,7 @@ function migrate(d) {
   const base = defaultData();
   for (const k of Object.keys(base)) if (d[k] === undefined) d[k] = base[k];
   ['settings', 'formDesign', 'taxSettings', 'inventorySettings', 'integrations', 'claimSettings', 'procSettings'].forEach(k => { d[k] = Object.assign({}, base[k], d[k]); });
+  Device.adopt(d);                // older data kept the A.I key in the books: move it to this device
   if ((d.version || 1) < 2) {
     d.docs.forEach(x => { if (x.type === 'debitNote') x.type = 'purchaseCreditNote'; });
     if (d.counters.DN) { d.counters.PCN = d.counters.DN; delete d.counters.DN; }
