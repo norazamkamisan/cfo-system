@@ -422,23 +422,28 @@ route('/inventory/settings', () => { location.replace('#/control/inventory'); })
 
 /* ---------------- Integrated apps ---------------- */
 route('/control/apps', (el) => {
-  const ig = DB.data.integrations;
+  const dev = Device.get();
   el.innerHTML = `${UI.pageHead('Integrated Apps', [['Control Panel', '#/control']])}
     <div class="grid g2">
       <form class="card" id="ai"><h2>A.I Scan — Claude</h2>
         <p class="muted">Lets A.I Scan read receipts and supplier invoices automatically. Uses your own Anthropic API key (from console.anthropic.com); each scan is billed to that key. The image is sent directly from this browser to Anthropic.</p>
         <div class="form-grid">
-          ${UI.field('Anthropic API key', `<input name="aiKey" type="password" autocomplete="off" value="${E(ig.aiKey)}" placeholder="sk-ant-…">`, 'full')}
-          ${UI.field('Model', UI.select('aiModel', [['claude-opus-5-5', 'Claude Opus 5.5 (default)'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (faster, cheaper)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (fastest, cheapest)']], ig.aiModel))}
+          ${UI.field('Anthropic API key', `<input name="aiKey" type="password" autocomplete="off" value="${E(dev.aiKey || '')}" placeholder="sk-ant-…">`, 'full')}
+          ${UI.field('Model', UI.select('aiModel', [['claude-opus-5-5', 'Claude Opus 5.5 (default)'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (faster, cheaper)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (fastest, cheapest)']], Device.aiModel()))}
         </div>
-        <p class="small muted">The key is stored in this browser with your company data and is included in backups — keep backup files private.</p>
-        <div class="btn-row mt"><button class="btn primary">${E(t('Save'))}</button>${ig.aiKey ? '<button type="button" class="btn danger" id="rmkey">Remove key</button>' : ''}</div>
+        <p class="small muted">🔒 The key and model are saved on <b>this device only</b>, for all companies. They are never synced, exported or included in backups, so enter the key on each device that should use A.I Scan. Use a key with a monthly spend limit.</p>
+        <div class="btn-row mt"><button class="btn primary">${E(t('Save'))}</button>${dev.aiKey ? '<button type="button" class="btn danger" id="rmkey">Remove key</button>' : ''}</div>
       </form>
       <div class="card"><h2>Spreadsheet export</h2><p class="muted">Download your data as CSV files for Excel, Google Sheets or your accountant.</p>
         <div class="btn-row"><button class="btn" data-x="docs">Documents</button><button class="btn" data-x="lines">Document lines</button><button class="btn" data-x="payments">Payments</button><button class="btn" data-x="ledger">General ledger</button><button class="btn" data-x="contacts">Contacts</button></div></div>
     </div>`;
-  $('#ai', el).onsubmit = e => { e.preventDefault(); const v = UI.formValues(e.target); Object.assign(ig, v); DB.log('Updated', 'Integrated Apps', 'A.I Scan'); DB.save(); UI.toast('Saved', 'ok'); render(); };
-  const rm = $('#rmkey', el); if (rm) rm.onclick = () => { ig.aiKey = ''; DB.save(); render(); };
+  $('#ai', el).onsubmit = e => {
+    e.preventDefault();
+    const v = UI.formValues(e.target);
+    Device.update({ aiKey: String(v.aiKey || '').trim(), aiModel: v.aiModel || 'claude-opus-5-5' });
+    DB.log('Updated', 'Integrated Apps', 'A.I Scan (this device)'); DB.save(); UI.toast('Saved on this device', 'ok'); render();
+  };
+  const rm = $('#rmkey', el); if (rm) rm.onclick = () => { Device.update({ aiKey: '' }); DB.log('Updated', 'Integrated Apps', 'A.I key removed (this device)'); DB.save(); render(); };
   $$('[data-x]', el).forEach(b => b.onclick = () => {
     const x = b.dataset.x;
     let rows;

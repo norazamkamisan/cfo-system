@@ -31,6 +31,13 @@ Each device still works offline; changes merge automatically after you save, whe
 2 minutes. If the same field is changed on both devices before they sync, the device that syncs last keeps
 its version and the clash is listed on the Sync page.
 
+**Encryption is required.** Every sync mode needs a **sync passphrase of at least 12 characters** (the same on every
+device); nothing is ever uploaded unencrypted (AES-GCM 256, key derived with PBKDF2). The Sync page shows
+**🔒 Encrypted** or **⚠ Not encrypted**. Copies saved before encryption was required are found with
+**Check for unencrypted copies** and can be trashed after the first encrypted sync. The helper must be **version 3**
+(it can only trash CFO sync files); the app tells you when to update it (**Copy helper code** → paste → Save →
+Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy).
+
 ## Claims (receipts → approval → books)
 Put receipts (photo or PDF) in **Google Drive › CFO System › Claims › _company name_**, or tap **📷 Add receipt** on the
 **Claims** page (handy on the phone). While the app is open it checks the folder about every 2 minutes, reads each
@@ -41,16 +48,16 @@ On approval you choose how it's posted:
 - **Supplier bill:** not paid yet. Creates a Bill owed to the merchant.
 
 **Staff claims:** add staff in **Contacts → Employees List** (or a contact with type *Employee / Staff*). They are listed first under
-*Claimant*, and a receipt whose file name starts with a staff member's name (e.g. `Radzmin Syah Mara Training RM100.pdf`) is
+*Claimant*, and a receipt whose file name starts with a staff member's name (e.g. `Aina Zulkifli Training RM100.pdf`) is
 assigned to them automatically. Their Bills show under **Contacts → Staff** and in the Supplier Ledger / Aged Payables.
 
 Receipts move in Drive from the inbox to **Scanned**, then to **Approved** or **Rejected**. Claims sync to every device
-like the rest of the books. Requires the *Google Drive · automatic* helper, version 2 (update it from the Sync page).
+like the rest of the books. Requires the *Google Drive · automatic* helper, version 3 (update it from the Sync page).
 
-**Reading receipts:** with an Anthropic API key (Integrated Apps), A.I reads everything, including line items. Without a
+**Reading receipts:** with an Anthropic API key (Integrated Apps, saved on each device), A.I reads everything, including line items. Without a
 key, or if A.I fails, the app uses **free text recognition** in the browser (Tesseract.js for photos and scanned PDFs,
-pdf.js for PDFs with text). It fills in the merchant, date, receipt no., tax and total only, so check each field. The engine
-downloads once on first use, so you need to be online the first time. The same fallback is used on the A.I Scan page
+pdf.js for PDFs with text). It fills in the merchant, date, receipt no., tax and total only, so check each field. The engines
+(pinned versions in `vendor/`) are served by the app itself and load on first use; after that they work offline. The same fallback is used on the A.I Scan page
 (**🔍 Read text (free)**).
 
 ## Subcontracts and progress claims
@@ -126,7 +133,7 @@ and installed apps pick up the new version the next time they're opened online.
 | **SST Filing** | Prepare and save SST-02 returns, mark them filed, and post the payment |
 | **Control Panel** | Taxes, Tariff Codes, Currencies, Job Tagging, Payment Methods/Terms, Price Levels · Business Profile/Setting, Form Design, Form Settings · Chart of Accounts, Opening Balance, Budgets, Bank Reconciliation · UOM, Locations, Inventory Settings · Integrated Apps · Backup |
 | **A.I Scan** | Upload a receipt or supplier invoice (photo or PDF) and turn it into a Bill, Supplier Credit Note or Withdrawal |
-| **User menu** | My Profile, Change Password (app lock), My Transactions, Switch Company, Change Language (English / Malay / 中文简体 / 中文繁體), Logout |
+| **User menu** | My Profile, Screen lock (doesn't encrypt data on this device), My Transactions, Switch Company, Change Language (English / Malay / 中文简体 / 中文繁體), Logout |
 
 ## Accounting notes
 - Every document posts to the General Ledger automatically. You can see the entries at the bottom of each document.
@@ -135,5 +142,5 @@ and installed apps pick up the new version the next time they're opened online.
 
 ## Your data
 - Data is stored in this browser, separately for each company. Use **Control Panel → Backup & Data → Export** regularly.
-- The password is a privacy lock for this computer. It does not encrypt your data.
-- A.I Scan needs your own Anthropic API key, set in **Control Panel → Integrated Apps**. Each scan sends the image to Anthropic and is billed to that key. The key is saved in the browser and is included in backups.
+- The password is a screen lock for this device. It does not encrypt the data stored on this device.
+- A.I Scan needs your own Anthropic API key, set in **Control Panel → Integrated Apps**. Each scan sends the image to Anthropic and is billed to that key. The key and model are saved **on this device only** (shared by all companies on it). They are never synced, exported or included in backups, so enter the key on each device that should use A.I Scan. A key found in older company data is moved to the device on first load. Exports and sync uploads are refused if they contain an `sk-ant-` key.

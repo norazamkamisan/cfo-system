@@ -5,14 +5,20 @@
    then picks out merchant, date, receipt no., tax and total with simple
    rules. Less accurate than A.I Scan: it doesn't split line items, and every
    field should be checked before approval.
-   The engines download once from a CDN (internet needed the first time).
+   The engines are served from this app's own vendor/ folder (pinned
+   versions, no third-party CDN); they load on first use and are then kept
+   by the service worker for offline use.
    ========================================================================= */
 
 const OCR = {
   libs: {},
-  TESSERACT: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
-  PDFJS: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-  PDFJS_WORKER: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+  abs: p => new URL(p, location.href).href,
+  TESSERACT: 'vendor/tesseract-5.1.1/tesseract.min.js',
+  TESSERACT_WORKER: 'vendor/tesseract-5.1.1/worker.min.js',
+  TESSERACT_CORE: 'vendor/tesseract-5.1.1/core',      // worker picks tesseract-core-(simd-)lstm.wasm.js
+  TESSERACT_LANG: 'vendor/tesseract-5.1.1/lang',      // eng.traineddata.gz (4.0.0_best_int)
+  PDFJS: 'vendor/pdfjs-3.11.174/pdf.min.js',
+  PDFJS_WORKER: 'vendor/pdfjs-3.11.174/pdf.worker.min.js',
 
   load(src, globalName) {
     if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -30,7 +36,10 @@ const OCR = {
 
   async recognize(image) {
     const T = await OCR.load(OCR.TESSERACT, 'Tesseract');
-    const w = await T.createWorker('eng');
+    const w = await T.createWorker('eng', 1, {
+      workerPath: OCR.abs(OCR.TESSERACT_WORKER), corePath: OCR.abs(OCR.TESSERACT_CORE), langPath: OCR.abs(OCR.TESSERACT_LANG),
+      workerBlobURL: false,                           // start the worker from our own file (CSP: worker-src 'self')
+    });
     try { return (await w.recognize(image)).data.text || ''; } finally { await w.terminate(); }
   },
 
@@ -50,10 +59,10 @@ const OCR = {
   async text(file) {
     if (file.mediaType !== 'application/pdf') return OCR.recognize(`data:${file.mediaType};base64,${file.data}`);
     const pdfjs = await OCR.load(OCR.PDFJS, 'pdfjsLib');
-    pdfjs.GlobalWorkerOptions.workerSrc = OCR.PDFJS_WORKER;
+    pdfjs.GlobalWorkerOptions.workerSrc = OCR.abs(OCR.PDFJS_WORKER);
     const bin = atob(file.data), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const pdf = await pdfjs.getDocument({ data: bytes }).promise;
+    const pdf = await pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise;   // no eval (CSP)
     let text = '';
     for (let p = 1; p <= Math.min(pdf.numPages, 3); p++) text += OCR.pdfLines((await (await pdf.getPage(p)).getTextContent()).items) + '\n';
     if (text.replace(/\s/g, '').length >= 30) return text;

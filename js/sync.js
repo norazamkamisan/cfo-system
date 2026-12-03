@@ -8,12 +8,15 @@
      upload the result.  Edits on different records never clash; if the SAME
      field of the same record was changed on both devices, this device wins
      and the clash is listed on the Sync page.
-   - Data can be encrypted with a passphrase (AES-GCM) before upload.
+   - Data is always encrypted with a passphrase (AES-GCM) before upload:
+     nothing unencrypted is ever sent (passphrase of 12+ characters).
    - Connection settings (token, passphrase) stay on this device only and
      are never included in backups or synced.
    ========================================================================= */
 
 const SYNC_KEY = 'cfo-sync';
+const MIN_PASS = 12;          // shortest sync passphrase accepted when connecting
+const HELPER_MIN = 3;         // oldest Google Drive helper version the app is happy with
 
 /* ---------------- helpers: base64 & encryption ---------------- */
 const B64 = {
@@ -29,9 +32,11 @@ const Crypt = {
   },
   async pack(data, pass, device) {
     const head = { format: 'cfo-sync', v: 1, savedAt: new Date().toISOString(), device: device || '' };
-    if (!pass) return JSON.stringify(Object.assign(head, { encrypted: false, data }));
+    if (!pass) throw new Error('Sync is not encrypted — set a sync passphrase on the Sync page first.');
+    const plain = JSON.stringify(data);
+    assertNoSecrets(plain, 'synced data');
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await Crypt.key(pass, salt), new TextEncoder().encode(JSON.stringify(data)));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await Crypt.key(pass, salt), new TextEncoder().encode(plain));
     return JSON.stringify(Object.assign(head, { encrypted: true, salt: B64.fromBytes(salt), iv: B64.fromBytes(iv), data: B64.fromBytes(new Uint8Array(ct)) }));
   },
   async unpack(text, pass) {
@@ -46,6 +51,13 @@ const Crypt = {
     } catch (e) { throw new Error('Wrong sync passphrase — it must be the same on every device.'); }
   },
   async isEncrypted(text) { try { return !!JSON.parse(text).encrypted; } catch (e) { return false; } },
+  /** Last check before anything is written to GitHub / Google Drive: encrypted, and no API key inside. */
+  guard(text) {
+    assertNoSecrets(text, 'upload');
+    let o = null;
+    try { o = JSON.parse(text); } catch (e) { /* not JSON */ }
+    if (!o || o.format !== 'cfo-sync' || o.encrypted !== true || !o.salt || !o.iv) throw new Error('Stopped: refusing to upload unencrypted data. Set a sync passphrase (12+ characters) on the Sync page.');
+  },
 };
 
 /* ---------------- GitHub storage (contents API) ---------------- */
@@ -87,6 +99,7 @@ const GH = {
     return { sha: j.sha, text: await raw.text() };
   },
   async put(cfg, path, text, sha, message) {
+    Crypt.guard(text);
     const body = { message, content: B64.enc(text) };
     if (sha) body.sha = sha;
     const res = await GH.call(cfg, GH.url(cfg, path), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -262,6 +275,7 @@ const GDrive = {
     return { sha: f.id + ':' + f.version, text: await res.text() };
   },
   async put(cfg, path, text, sha, message, overwrite) {
+    Crypt.guard(text);
     const f = await GDrive.find(cfg, path);
     if (!overwrite && ((sha && (!f || f.id + ':' + f.version !== sha)) || (!sha && f))) { const e = new Error('conflict'); e.conflict = true; throw e; }
     if (f) {
@@ -281,7 +295,8 @@ const GDrive = {
     return (await GDrive.findOne(cfg, `'${fid}' in parents and mimeType='application/json'`, 'id,name,modifiedTime'))
       .filter(f => f.name.endsWith('.json')).map(f => ({ type: 'file', name: f.name, path: dir + '/' + f.name, id: f.id, modified: f.modifiedTime }));
   },
-  async remove(cfg, id) { await GDrive.api(cfg, `https://www.googleapis.com/drive/v3/files/${id}`, { method: 'DELETE' }); },
+  /** Moves the file to the Drive trash (recoverable for 30 days), like the helper does. */
+  async remove(cfg, id) { await GDrive.api(cfg, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); },
 };
 
 /** The storage this device uses. */
@@ -303,9 +318,20 @@ const GScript = {
     if (j.error) throw new Error(/Not authorised/.test(j.error) ? 'The helper has a different secret key than this device. Fix: click "Copy helper code" on this page, replace all the code in the Apps Script editor and Save, then Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy (the URL stays the same). Then click Connect again. On a phone, paste the connection code from your PC instead.' : 'Google Drive helper: ' + j.error);
     return j;
   },
-  async check(cfg) { const j = await GScript.call(cfg, { action: 'ping' }); return { private: true, fullName: 'Google Drive › ' + j.folder, account: j.account }; },
+  async check(cfg) { const j = await GScript.call(cfg, { action: 'ping' }); return { private: true, fullName: 'Google Drive › ' + j.folder, account: j.account, version: +j.version || 1 }; },
+  /** Ask the helper its version and remember it (the Sync page and the bell show an update notice below HELPER_MIN). */
+  async refreshVersion() {
+    const c = Sync.cfg();
+    if (provOf(c) !== 'gscript' || !Sync.connected()) return null;
+    const info = await GScript.check(c);
+    const now = Sync.cfg();
+    if (now.scriptUrl === c.scriptUrl && now.helperVersion !== info.version) { now.helperVersion = info.version; Sync.setCfg(now); }
+    return info.version;
+  },
+  outdated(c = Sync.cfg()) { return provOf(c) === 'gscript' && !!(c.scriptUrl && c.scriptKey) && !!c.helperVersion && c.helperVersion < HELPER_MIN; },
   async get(cfg, path) { const j = await GScript.call(cfg, { action: 'get', path }); return j.file || null; },
   async put(cfg, path, text, sha, message, overwrite) {
+    Crypt.guard(text);
     const j = await GScript.call(cfg, { action: 'put', path, text, sha: sha || null, message: message || '', overwrite: !!overwrite });
     if (j.conflict) { const e = new Error('conflict'); e.conflict = true; throw e; }
     return j.sha;
@@ -350,6 +376,63 @@ const Sync = {
   device() { return Sync.cfg().device || (/android|iphone|ipad|mobile/i.test(navigator.userAgent) ? 'Phone' : 'PC'); },
   where() { return provOf(Sync.cfg()) === 'github' ? 'GitHub' : 'Google Drive'; },
 
+  /** Why this device may not upload ('' = fine). A passphrase shorter than 12 that was set before
+      the rule existed keeps working (legacyShortPass) until it is changed, so nobody is cut off. */
+  passProblem(c = Sync.cfg()) {
+    const p = c.pass || '';
+    if (!p) return `Sync is not encrypted, so nothing is uploaded. Set a sync passphrase of at least ${MIN_PASS} characters on the Sync page (the same on every device).`;
+    if (p.length < MIN_PASS && !c.legacyShortPass) return `The sync passphrase must be at least ${MIN_PASS} characters.`;
+    return '';
+  },
+  /** Validate the passphrase typed in the Connect form. */
+  checkNewPass(pass, old) {
+    pass = pass || '';
+    if (old && old.legacyShortPass && old.pass && pass === old.pass) return;   // unchanged older passphrase: still accepted
+    if (pass.length < MIN_PASS) throw new Error(`Enter a sync passphrase of at least ${MIN_PASS} characters (4 or more random words work well). Use the same one on every device. Sync never uploads unencrypted data.`);
+  },
+  noteEncryptedUpload() { const c = Sync.cfg(); c.encUploadAt = new Date().toISOString(); Sync.setCfg(c); },
+
+  /** Look through the synced files (and Drive backups) for copies saved without encryption. */
+  async findPlain(progress) {
+    const S = Store(), cfg = Sync.cfg(), out = [];
+    const dirs = S === GH ? ['companies'] : ['companies', 'backups'];
+    const files = [];
+    for (const dir of dirs) {
+      (await S.list(cfg, dir)).filter(f => !/^(procurement-feed-|cfo-import-)/.test(f.name))
+        .forEach(f => files.push({ dir, name: f.name, path: dir === 'companies' && f.path && f.path.startsWith('companies/') ? f.path : `${dir}/${f.name}`, id: f.id || null }));
+    }
+    for (let i = 0; i < files.length; i++) {
+      if (progress) progress(i + 1, files.length);
+      const f = files[i];
+      const r = await S.get(cfg, f.path);
+      if (r && !(await Crypt.isEncrypted(r.text))) out.push(f);
+    }
+    return out;
+  },
+  /** Check the remote copies now and remember the result on this device. */
+  async scanPlain(progress) {
+    GDrive.interactive = false;
+    const plain = await Sync.findPlain(progress);
+    const c = Sync.cfg(); c.plainFiles = plain; c.plainCheckedAt = new Date().toISOString(); Sync.setCfg(c);
+    return plain;
+  },
+  /** Trash the chosen unencrypted copies (each is re-checked first; already re-encrypted ones are kept). */
+  async trashPlain(paths) {
+    const S = Store(), cfg = Sync.cfg();
+    if (S === GH) throw new Error('GitHub files cannot be trashed from the app.');
+    if (!cfg.encUploadAt) throw new Error('Sync once with encryption first (Sync now), then trash the old copies.');
+    let trashed = 0, kept = 0;
+    for (const f of (cfg.plainFiles || []).filter(x => paths.includes(x.path))) {
+      const r = await S.get(cfg, f.path);
+      if (!r) continue;
+      if (await Crypt.isEncrypted(r.text)) { kept++; continue; }
+      await S.remove(cfg, f.id || String(r.sha).split(':')[0]);
+      trashed++;
+    }
+    await Sync.scanPlain();
+    return { trashed, kept };
+  },
+
   setStatus(s, err) {
     Sync.status = s;
     if (err !== undefined) Sync.lastError = err;
@@ -381,6 +464,8 @@ const Sync = {
     if (Sync.busy) { Sync.pending = true; return; }
     if (!navigator.onLine) { Sync.setStatus('offline'); return; }
     clearTimeout(Sync.timer);
+    const problem = Sync.passProblem();
+    if (problem) { Sync.setStatus('error', problem); if (opts.manual) UI.toast('Sync stopped: ' + problem, 'err'); return false; }
     Sync.busy = true; Sync.setStatus('syncing');
     GDrive.interactive = !!opts.manual;
     const S = Store(), cfg = Sync.cfg(), link = Sync.link();
@@ -388,6 +473,7 @@ const Sync = {
       for (let attempt = 0; attempt < 4; attempt++) {
         const remote = await S.get(cfg, link.path);
         if (!remote) throw new Error(`The shared data file is missing from ${Sync.where()}. Re-link this company on the Sync page.`);
+        const plainRemote = !(await Crypt.isEncrypted(remote.text));   // saved before encryption was required: re-encrypt it now
         const rdata = migrate(await Crypt.unpack(remote.text, cfg.pass));
         const base = Sync.getBase();
         const local = JSON.parse(JSON.stringify(DB.data));
@@ -396,10 +482,11 @@ const Sync = {
         const merged = base ? Merge.run(base, local, rdata, cf) : rdata;
         const mStr = JSON.stringify(merged);
         let packed = null;
-        if (mStr !== JSON.stringify(rdata)) {
+        if (plainRemote || mStr !== JSON.stringify(rdata)) {
           packed = await Crypt.pack(merged, cfg.pass, Sync.device());
           try { await S.put(cfg, link.path, packed, remote.sha, `Sync from ${Sync.device()} — ${merged.settings.company}`); }
           catch (e) { if (e.conflict) continue; throw e; }
+          Sync.noteEncryptedUpload();
         }
         let final = merged;
         if (DB.rev !== startRev) {          // edits made on this device while we were syncing
@@ -451,12 +538,15 @@ const Sync = {
   /** First device: upload this company as a new shared file. */
   async upload() {
     const cfg = Sync.cfg();
+    const problem = Sync.passProblem(cfg);
+    if (problem) throw new Error(problem);
     GDrive.interactive = true;
     try {
       const slug = (DB.data.settings.company || 'company').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'company';
       const path = `companies/${slug}-${Math.random().toString(36).slice(2, 7)}.json`;
       const data = JSON.parse(JSON.stringify(DB.data));
       await Store().put(cfg, path, await Crypt.pack(data, cfg.pass, Sync.device()), null, `Start syncing ${data.settings.company}`);
+      Sync.noteEncryptedUpload();
       Sync.setBase(data);
       Sync.setLink({ path, linkedAt: new Date().toISOString(), lastSync: new Date().toISOString() });
       DB.log('Sync', 'Sync', 'Uploaded ' + data.settings.company, path);
@@ -480,6 +570,13 @@ const Sync = {
   unlink() { Sync.setLink(null); try { localStorage.removeItem(Sync.baseKey()); } catch (e) { /* ignore */ } },
 
   init() {
+    const c0 = Sync.cfg();
+    // A short passphrase set before the 12-character rule keeps syncing (the Sync page asks for a longer one).
+    if (Sync.connected() && c0.pass && c0.pass.length < MIN_PASS && c0.legacyShortPass === undefined) { c0.legacyShortPass = true; Sync.setCfg(c0); }
+    if (!Sync.versionChecked && provOf(c0) === 'gscript' && Sync.connected()) {
+      Sync.versionChecked = true;
+      setTimeout(() => GScript.refreshVersion().then(() => { if (typeof refreshTopbar === 'function') refreshTopbar(); }).catch(() => {}), 4000);
+    }
     Sync.setStatus(Sync.enabled() ? (Store() === GDrive && !GDrive.token() ? 'auth' : 'ok') : 'off');
     if (!Sync.enabled()) { if (typeof Recurring !== 'undefined') setTimeout(() => Recurring.run(), 800); return; }
     if (Store() === GDrive) GDrive.loadLib().catch(() => {});   // ready for a quick sign-in tap
@@ -501,7 +598,7 @@ route('/control/sync', (el, q) => {
   const connectedHere = Sync.connected() && provOf(c) === provider;
   const clientId = c.clientId || (typeof CFO_CONFIG !== 'undefined' && CFO_CONFIG.googleClientId) || '';
   if (provider === 'gscript' && !c.scriptKey && !connectedHere) { c.scriptKey = GScript.newKey(); Sync.setCfg(c); }
-  const pass = `${UI.field('Sync passphrase (same on every device)', `<input name="pass" type="password" autocomplete="new-password" value="${E(c.pass || '')}" placeholder="Recommended — encrypts your data">`, 'full')}
+  const pass = `${UI.field(`Sync passphrase — required, at least ${MIN_PASS} characters, same on every device`, `<input name="pass" type="password" autocomplete="new-password" value="${E(c.pass || '')}" placeholder="e.g. 4 or more random words — encrypts your data">`, 'full')}
     ${UI.field('This device\'s name', UI.input('device', c.device || Sync.device()))}`;
   let form = '', help = '';
   if (provider === 'gscript') {
@@ -538,8 +635,25 @@ route('/control/sync', (el, q) => {
         <li>Repository access: <b>Only select repositories</b> → your data repository.</li>
         <li>Permissions → <b>Contents: Read and write</b> → <b>Generate token</b>, copy and paste above.</li></ol></div>`;
   }
+  const encStatus = !Sync.connected() ? '' : !c.pass
+    ? `<div class="alert err" id="enc-status">⚠ <b>Not encrypted</b> — sync is stopped until you set a sync passphrase of at least ${MIN_PASS} characters below (the same on every device).</div>`
+    : c.pass.length < MIN_PASS
+      ? `<div class="alert warn" id="enc-status">🔒 <b>Encrypted</b> — but the passphrase is shorter than ${MIN_PASS} characters. Choose a longer one, enter it here and on your other devices, and Save.</div>`
+      : `<div class="alert ok" id="enc-status">🔒 <b>Encrypted</b> — your books are encrypted on this device with your passphrase (AES-256) before they are sent to ${E(Sync.where())}.</div>`;
+  const helperNote = provider === 'gscript' && connectedHere && GScript.outdated(c)
+    ? `<div class="alert warn" id="helper-old">⚠ Your Google Drive helper is <b>version ${E(c.helperVersion)}</b>. Please update it to <b>version ${HELPER_MIN}</b> (it can then only trash CFO files): click <b>Copy helper code</b> below → in Apps Script, select all the old code and paste over it → 💾 Save → <b>Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy</b> (the URL stays the same). Then reopen this page.</div>` : '';
+  const plain = connectedHere ? (c.plainFiles || []) : [];
+  const plainCard = !connectedHere ? '' : `<div class="card" id="plain-card"><h2>Unencrypted copies in ${E(Sync.where())}</h2>${plain.length ? `
+      <div class="alert warn">⚠ ${plain.length} file(s) in ${E(Sync.where())} were saved <b>without encryption</b> (before encryption was required). Anyone who gets hold of them can read the books.</div>
+      ${provider === 'github' ? `<p class="small">${plain.map(f => E(f.path)).join('<br>')}</p><p class="small muted">Linked companies are re-encrypted at their next sync, but <b>GitHub keeps every earlier version in the repository history</b>. To remove the unencrypted versions, create a new private repository, connect to it and upload again, then delete the old repository.</p>` : `
+      <form id="plain-form">${plain.map(f => `<label class="small" style="display:block;margin:4px 0"><input type="checkbox" name="p" value="${E(f.path)}" ${f.dir === 'backups' ? 'checked' : ''}> ${E(f.dir === 'backups' ? 'Backups › ' : 'CFO System › ')}${E(f.name)}${f.dir === 'companies' ? ' <span class="muted">— a company file: it is re-encrypted when a device syncs it. Trash it only if no device uses it any more.</span>' : ''}</label>`).join('')}
+        ${c.encUploadAt ? '' : '<p class="small muted">Trashing is available after the first encrypted upload: open each synced company and press <b>Sync now</b>.</p>'}
+        <div class="btn-row mt"><button type="button" class="btn danger" id="plain-trash" ${c.encUploadAt ? '' : 'disabled'}>Trash ticked files</button></div>
+        <p class="small muted">Trashed files stay in the Google Drive trash for 30 days. Empty the trash in Google Drive to remove them sooner.</p></form>`}` : `<p class="muted small">${c.plainCheckedAt ? `None found (checked ${E(U.fdatetime(c.plainCheckedAt))}).` : 'Not checked yet on this device.'}</p>`}
+      <div class="btn-row mt"><button type="button" class="btn" id="plain-check">Check for unencrypted copies</button><span class="small muted" id="plain-st"></span></div></div>`;
   el.innerHTML = `${UI.pageHead('Sync (PC & phone)', [['Control Panel', '#/control'], ['Sync']])}
     <div class="alert info">Sync keeps the same books on your PC and phone. Each device works offline; changes are merged automatically a few seconds after you save, when the app opens, and every 2 minutes while it's open.</div>
+    ${encStatus}${helperNote}
     <div class="tabs">${SYNC_MODES.map(([k, l]) => `<a href="#/control/sync?via=${k}" class="${provider === k ? 'active' : ''}">${E(l)}${k === 'gscript' ? ' ★' : ''}</a>`).join('')}</div>
     <div class="grid g2">
       <form class="card" id="conn"><h2>1 · Connect this device</h2>${form}
@@ -547,7 +661,32 @@ route('/control/sync', (el, q) => {
         <div class="btn-row mt"><button class="btn primary">${connectedHere ? 'Save' : provider === 'gdrive' ? 'Sign in with Google & save' : 'Connect'}</button>${Sync.connected() ? '<button type="button" class="btn danger" id="disc">Disconnect this device</button>' : ''}</div>
       </form>
       <div class="card"><h2>2 · Sync this company</h2><div id="co" class="mt">${connectedHere ? '<p class="muted">Checking…</p>' : '<p class="muted">Connect this device first.</p>'}</div></div>
-    </div>${help}`;
+    </div>${plainCard}${help}`;
+
+  const pchk = $('#plain-check', el);
+  if (pchk) pchk.onclick = async () => {
+    const st = $('#plain-st', el);
+    pchk.disabled = true;
+    try {
+      const found = await Sync.scanPlain((i, n) => { st.textContent = `Checking ${i} of ${n}…`; });
+      UI.toast(found.length ? `${found.length} unencrypted file(s) found` : 'No unencrypted copies found ✔', found.length ? 'err' : 'ok');
+      render();
+    } catch (err) { st.textContent = ''; pchk.disabled = false; UI.toast(err.message, 'err'); }
+  };
+  const ptr = $('#plain-trash', el);
+  if (ptr) ptr.onclick = async () => {
+    const paths = $$('#plain-form input[name=p]:checked', el).map(i => i.value);
+    if (!paths.length) return UI.toast('Tick the files to trash');
+    if (!confirm(`Move ${paths.length} unencrypted file(s) to the Google Drive trash? Each file is checked again first; files that are now encrypted are kept.`)) return;
+    ptr.disabled = true;
+    try { const r = await Sync.trashPlain(paths); UI.toast(`${r.trashed} file(s) trashed${r.kept ? `, ${r.kept} already encrypted and kept` : ''}`, 'ok'); render(); }
+    catch (err) { ptr.disabled = false; UI.toast(err.message, 'err'); }
+  };
+  if (provider === 'gscript' && connectedHere && Date.now() - (Sync.versionAt || 0) > 60000) {
+    Sync.versionAt = Date.now();         // at most once a minute: ask the helper its version, re-render if it changed
+    const before = c.helperVersion;
+    GScript.refreshVersion().then(v => { if (v !== before && /^#\/control\/sync/.test(location.hash)) render(); }).catch(() => {});
+  }
 
   const cc = $('#copyCode', el);
   if (cc) cc.onclick = async () => {
@@ -570,6 +709,7 @@ route('/control/sync', (el, q) => {
     const name = k => (SYNC_MODES.find(m => m[0] === k) || [k, k])[1];
     if (switching && !confirm(`Switch this device from ${name(provOf(old))} to ${name(provider)}? Companies will need to be uploaded or linked again.`)) { btn.disabled = false; btn.textContent = label; return; }
     try {
+      Sync.checkNewPass(v.pass, old);      // encryption is required: no passphrase, no connection
       let next, info;
       if (provider === 'gscript') {
         const fromCode = GScript.parseCode(v.script);
@@ -578,6 +718,7 @@ route('/control/sync', (el, q) => {
         if (!GScript.validUrl(url)) throw new Error('Paste the Web app URL (https://script.google.com/macros/s/…/exec) or a connection code starting with CFO1-');
         next = { provider, scriptUrl: url, scriptKey: key, pass: v.pass, device: v.device };
         info = await GScript.check(next);
+        next.helperVersion = info.version;
       } else if (provider === 'gdrive') {
         const id = (v.clientId || '').trim();
         if (!/\.apps\.googleusercontent\.com$/.test(id)) throw new Error('The Client ID should end with .apps.googleusercontent.com');
@@ -596,9 +737,16 @@ route('/control/sync', (el, q) => {
       }
       if (switching) { Object.keys(old.links).forEach(k => { try { localStorage.removeItem(k + ':syncbase'); } catch (er) { /* ignore */ } }); old.links = {}; }
       if (old.pass && old.pass !== v.pass && Sync.link()) UI.toast('Passphrase changed — the next sync re-encrypts the synced copy. Use the same new passphrase on your other devices.');
+      if (old.pass !== v.pass) { delete old.legacyShortPass; delete old.encUploadAt; }
+      if (old.scriptUrl !== next.scriptUrl || old.repo !== next.repo || provOf(old) !== provider) { delete old.plainFiles; delete old.plainCheckedAt; delete old.encUploadAt; }
       Sync.setCfg(Object.assign(old, next));
       UI.toast(`Connected to ${info.fullName}${info.account ? ' (' + info.account + ')' : ''}`, 'ok');
       location.hash = '#/control/sync'; render();
+      // Warn about copies saved before encryption was required (offered for trashing after the first encrypted upload).
+      Sync.scanPlain().then(found => {
+        if (found.length) UI.toast(`⚠ ${found.length} unencrypted file(s) found in ${Sync.where()} — see "Unencrypted copies" on the Sync page`, 'err');
+        if (/^#\/control\/sync/.test(location.hash)) render();
+      }).catch(er => console.warn('Unencrypted-copy check skipped:', er.message));
     } catch (err) { UI.toast(err.message, 'err'); }
     finally { GDrive.interactive = false; btn.disabled = false; btn.textContent = label; }
   };

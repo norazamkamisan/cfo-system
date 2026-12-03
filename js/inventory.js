@@ -245,7 +245,7 @@ route('/inventory/count', (el, q) => {
   const date = q.date || U.today();
   const items = C.stockItems().sort((a, b) => (a.code || a.name).localeCompare(b.code || b.name));
   const multi = DB.data.locations.length > 1;
-  el.innerHTML = `${UI.pageHead('Count Inventory', [['Products & Services', '#/products']], `<button class="btn" onclick="window.print()">Print count sheet</button>`)}
+  el.innerHTML = `${UI.pageHead('Count Inventory', [['Products & Services', '#/products']], `<button class="btn" data-print>Print count sheet</button>`)}
     <div class="card">
       <p class="muted" style="margin-top:0">Enter the quantities you physically counted. Only items with a counted value are adjusted; differences post as inventory adjustments.</p>
       <div class="filters">

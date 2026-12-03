@@ -68,7 +68,7 @@ route('/contacts/request', (el) => {
         ${UI.field('Email to', '<input id="rq-to" type="email" placeholder="name@example.com">')}
         ${UI.field('Message', `<textarea id="rq-body" rows="16">${E(body)}</textarea>`, 'full')}
       </div>
-      <div class="btn-row mt"><button class="btn" id="copy">Copy message</button><button class="btn" onclick="window.print()">Print as form</button><a class="btn primary" id="mail" href="#">Open in email app</a></div>
+      <div class="btn-row mt"><button class="btn" id="copy">Copy message</button><button class="btn" data-print>Print as form</button><a class="btn primary" id="mail" href="#">Open in email app</a></div>
     </div>`;
   $('#rq-c', el).onchange = e => { const c = C.contact(e.target.value); if (c) $('#rq-to', el).value = c.email || ''; };
   $('#copy', el).onclick = () => { navigator.clipboard.writeText($('#rq-body', el).value).then(() => UI.toast('Copied', 'ok'), () => UI.toast('Copy failed — select and copy manually', 'err')); };

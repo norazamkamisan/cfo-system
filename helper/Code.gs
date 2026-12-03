@@ -13,7 +13,7 @@ var SYNC_KEY = '__SYNC_KEY__';
 var ROOT = 'CFO System';
 var BACKUPS = 'Backups';
 var CLAIMS = 'Claims';      // receipts inbox: CFO System › Claims › <company>
-var HELPER_VERSION = 2;
+var HELPER_VERSION = 3;     // 3: "remove" only trashes .json files in CFO System or CFO System › Backups
 
 function doPost(e) {
   var out;
@@ -71,9 +71,11 @@ function handle_(req) {
       }
       return { files: files };
     }
-    case 'remove':
-      DriveApp.getFileById(req.id).setTrashed(true);
+    case 'remove': {           // old daily backups, unencrypted copies: only CFO sync files, never anything else in Drive
+      var rm = cfoFile_(req.id);
+      rm.setTrashed(true);
       return { ok: true };
+    }
 
     /* ---- Claims: receipts dropped in CFO System › Claims › <company> ---- */
     case 'claims.inbox': {
@@ -142,6 +144,16 @@ function hasParent_(file, folderId) {
   var p = file.getParents();
   while (p.hasNext()) if (p.next().getId() === folderId) return true;
   return false;
+}
+
+/** A sync file the app may trash: a .json file directly inside CFO System or CFO System › Backups
+    (company files, procurement / payment feeds and daily backups all live there). */
+function cfoFile_(id) {
+  var f;
+  try { f = DriveApp.getFileById(String(id || '')); } catch (e) { throw new Error('Not a CFO file'); }
+  if (!/\.json$/.test(f.getName())) throw new Error('Not a CFO file');
+  if (!hasParent_(f, folder_(null).getId()) && !hasParent_(f, folder_(BACKUPS).getId())) throw new Error('Not a CFO file');
+  return f;
 }
 
 /** Only files inside CFO System › Claims can be read or moved. */

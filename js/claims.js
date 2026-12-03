@@ -72,7 +72,7 @@ const Claims = {
     let data = null, error = '', note = '';
     try {
       const file = await Claims.prepared(c.fileId);
-      if (DB.data.integrations.aiKey) {
+      if (Device.aiKey()) {
         try { data = await scanWithClaude(file); } catch (e) { error = e.message; }
       }
       if (!data) {                         // no key, or A.I failed: free text recognition in the browser
@@ -134,7 +134,7 @@ function claimantOptions(blank) {
   const others = DB.data.contacts.filter(c => !seen.has(c.id) && c.type !== 'customer').sort((a, b) => a.name.localeCompare(b.name)).map(c => [c.id, c.name]);
   return [['', blank], ...(staff.length ? [{ group: 'Staff', options: staff.map(x => [x.value, x.name]) }] : []), ...(others.length ? [{ group: 'Other contacts', options: others }] : [])];
 }
-/** A receipt file named after a staff member ("Radzmin Syah Mara Training RM100.pdf") is that person's claim. */
+/** A receipt file named after a staff member ("Aina Zulkifli Training RM100.pdf") is that person's claim. */
 function claimantFromFile(c) {
   const fn = ' ' + String(c.fileName || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
   const skip = ['bin', 'binti', 'bte', 'hj', 'haji', 'hajah', 'mohd', 'muhammad', 'md', 'nor', 'nur', 'siti', 'abdul', 'abd'];
@@ -314,7 +314,7 @@ function claimReviewModal(c) {
         <div class="btn-row mt"><button type="button" class="btn sm" id="cl-add">+ Line</button><div style="flex:1"></div><b id="cl-tot"></b></div>
         ${d.total != null ? `<p class="small muted">Total printed on the receipt: <b>${U.amt(d.total)}</b>${d.tax_total ? ` (tax ${U.amt(d.tax_total)})` : ''}${d.currency && d.currency !== DB.data.settings.baseCurrency ? ` · ${E(d.currency)}` : ''}</p>` : ''}
         <p class="small" id="cl-warn" style="color:var(--red)"></p>
-        <div class="btn-row mt">${locked ? '' : `<button type="button" class="btn" id="cl-reject">✕ Reject</button>`}${!locked && DB.data.integrations.aiKey ? `<button type="button" class="btn" id="cl-rescan">↻ Scan again</button>` : ''}</div>
+        <div class="btn-row mt">${locked ? '' : `<button type="button" class="btn" id="cl-reject">✕ Reject</button>`}${!locked && Device.aiKey() ? `<button type="button" class="btn" id="cl-rescan">↻ Scan again</button>` : ''}</div>
       </div></div>`;
   const getLines = root => $$('#cl-lines tr', root).map(tr => ({ description: $('[data-f=description]', tr).value.trim(), qty: U.num($('[data-f=qty]', tr).value) || 1, price: U.num($('[data-f=price]', tr).value), taxCodeId: $('[data-f=taxCodeId]', tr).value })).filter(l => l.description || l.price);
   let url = null;
@@ -406,7 +406,7 @@ route('/claims', (el, q) => {
       ${s.folderUrl ? `<a class="btn" href="${E(s.folderUrl)}" target="_blank" rel="noopener">📁 Open Claims folder</a>` : ''}
       <button class="btn" id="cl-set">⚙ Settings</button>
       <button class="btn primary" id="cl-check" ${ready ? '' : 'disabled'}>↻ Check folder now</button>`)}
-    ${ready ? `<div class="alert info">Put receipts (photo or PDF) in <b>Google Drive › CFO System › Claims › ${E(DB.data.settings.company)}</b>, or tap <b>📷 Add receipt</b>. The app reads each one with A.I and lists it here. <b>Nothing is posted to your books until you approve it.</b>${DB.data.integrations.aiKey ? '' : ' <br>No Anthropic API key yet, so receipts are read with <b>free text recognition</b> (merchant, date, tax and total only — check each one). Add a key in <a href="#/control/apps">Integrated Apps</a> for full A.I reading.'}</div>`
+    ${ready ? `<div class="alert info">Put receipts (photo or PDF) in <b>Google Drive › CFO System › Claims › ${E(DB.data.settings.company)}</b>, or tap <b>📷 Add receipt</b>. The app reads each one with A.I and lists it here. <b>Nothing is posted to your books until you approve it.</b>${Device.aiKey() ? '' : ' <br>No Anthropic API key yet, so receipts are read with <b>free text recognition</b> (merchant, date, tax and total only — check each one). Add a key in <a href="#/control/apps">Integrated Apps</a> for full A.I reading.'}</div>`
       : `<div class="alert info">Claims need the <b>Google Drive · automatic</b> connection. Set it up in <a href="#/control/sync">Control Panel → Sync (PC &amp; phone)</a>.</div>`}
     <div class="tabs">${[['pending', 'Waiting for approval'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['all', 'All']].map(([k, l]) => `<a href="#/claims?tab=${k}" class="${tab === k ? 'active' : ''}">${E(t(l))}${k !== 'all' ? ` (${count(k)})` : ''}</a>`).join('')}</div>
     ${UI.table([

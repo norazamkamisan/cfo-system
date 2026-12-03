@@ -69,8 +69,9 @@ function scanPreparePdf(file) {
 
 /** Ask Claude to extract the document. Raw HTTP: this app is plain browser JS with no build step. */
 async function scanWithClaude(file) {
-  const ig = DB.data.integrations;
-  const model = ig.aiModel || 'claude-opus-5-5';
+  const key = Device.aiKey();
+  if (!key) throw new Error('No Anthropic API key on this device. Add it in Control Panel → Integrated Apps.');
+  const model = Device.aiModel();
   const source = { type: 'base64', media_type: file.mediaType, data: file.data };
   const block = file.mediaType === 'application/pdf' ? { type: 'document', source } : { type: 'image', source };
   const body = {
@@ -82,7 +83,7 @@ async function scanWithClaude(file) {
   };
   const headers = {
     'content-type': 'application/json',
-    'x-api-key': ig.aiKey,
+    'x-api-key': key,
     'anthropic-version': '2026-10-21',
     'anthropic-dangerous-direct-browser-access': 'true',
   };
@@ -108,7 +109,7 @@ async function scanWithClaude(file) {
 
 /* ---------------- Page ---------------- */
 route('/ai-scan', (el) => {
-  const hasKey = !!DB.data.integrations.aiKey;
+  const hasKey = !!Device.aiKey();
   let file = null;
   let data = { vendor_name: '', document_type: 'invoice', document_number: '', date: U.today(), due_date: '', currency: DB.data.settings.baseCurrency, line_items: [{ description: '', quantity: 1, unit_price: '', tax_rate: 0, amount: '' }] };
   el.innerHTML = `${UI.pageHead('A.I Scan', null, `<a class="btn" href="#/control/apps">${E(t('Integrated Apps'))}</a>`)}
