@@ -316,6 +316,7 @@ const DB = {
     this.rev++;
   },
   save() {
+    if (this.readOnlyFallback) return;          // the real books failed to load: never save over them
     this.rev++;
     try { localStorage.setItem(this.key(), JSON.stringify(this.data)); }
     catch (e) { alert('Could not save data (storage may be full): ' + e.message); }

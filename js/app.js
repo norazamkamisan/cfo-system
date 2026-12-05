@@ -440,17 +440,22 @@ route('/settings', () => { location.replace('#/control/profile'); });
 
 /* ---------------- Boot ---------------- */
 window.addEventListener('DOMContentLoaded', () => {
-  Device.migrateAll();           // A.I key: out of every company's books, into this device's settings
-  DB.load();
+  // each step on its own: one failing must not leave the whole app blank
+  const step = (name, fn) => { try { fn(); } catch (e) { console.error('Boot step failed:', name, e); (window.__cfoBootErrors || []).push(`${name}: ${e.message}`); } };
+  step('device settings', () => Device.migrateAll());           // A.I key: out of every company's books, into this device's settings
+  try { DB.load(); } catch (e) {
+    console.error('Loading the books failed', e); (window.__cfoBootErrors || []).push('load books: ' + e.message);
+    DB.data = migrate(defaultData()); DB.readOnlyFallback = true;   // show the app; never save over the real data
+  }
   // Print buttons (no inline onclick: the Content-Security-Policy blocks inline script)
   document.addEventListener('click', e => { if (e.target.closest('[data-print]')) { e.preventDefault(); window.print(); } });
-  document.documentElement.lang = I18N.lang();
-  buildMenu();
-  initTopbar();
-  $('#menu-btn').onclick = e => { e.stopPropagation(); document.body.classList.toggle('nav-open'); };
+  step('language', () => { document.documentElement.lang = I18N.lang(); });
+  step('menu', () => buildMenu());
+  step('top bar', () => initTopbar());
+  step('menu button', () => { $('#menu-btn').onclick = e => { e.stopPropagation(); document.body.classList.toggle('nav-open'); }; });
   window.addEventListener('hashchange', render);
-  render();
-  const si = $('#sync-ind');
-  si.onclick = () => { if (Sync.status === 'error') location.hash = '#/control/sync'; else Sync.run({ manual: true }); };
-  Sync.init();
+  step('first page', () => render());
+  step('sync button', () => { const si = $('#sync-ind'); si.onclick = () => { if (Sync.status === 'error') location.hash = '#/control/sync'; else Sync.run({ manual: true }); }; });
+  step('sync', () => Sync.init());
+  if (DB.readOnlyFallback) UI.toast('Your books could not be loaded on this device, so a blank company is shown and nothing will be saved. Use Repair & reload, or restore from Google Drive (Control Panel → Sync).', 'err');
 });
