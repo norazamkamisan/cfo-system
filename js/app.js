@@ -440,7 +440,9 @@ route('/search', (el, q) => {
 route('/settings', () => { location.replace('#/control/profile'); });
 
 /* ---------------- Boot ---------------- */
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
+  // the books live in IndexedDB: read them into memory before anything uses them
+  try { await Big.init(); } catch (e) { console.error('IndexedDB start failed', e); (window.__cfoBootErrors || []).push('IndexedDB: ' + e.message); }
   // each step on its own: one failing must not leave the whole app blank
   const step = (name, fn) => { try { fn(); } catch (e) { console.error('Boot step failed:', name, e); (window.__cfoBootErrors || []).push(`${name}: ${e.message}`); } };
   step('device settings', () => Device.migrateAll());           // A.I key: out of every company's books, into this device's settings

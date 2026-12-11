@@ -458,7 +458,7 @@ route('/control/apps', (el) => {
 
 /* ---------------- Backup & data ---------------- */
 route('/control/data', (el) => {
-  const size = (() => { try { return (localStorage.getItem(DB.key()) || '').length; } catch (e) { return 0; } })();
+  const size = (() => { try { return Big.size(DB.key()); } catch (e) { return 0; } })();
   el.innerHTML = `${UI.pageHead('Backup & Data', [['Control Panel', '#/control']])}
     <div class="card"><h2>Backup</h2>
       <p class="muted">Data for <b>${E(DB.data.settings.company)}</b> is stored in this browser on this computer (${(size / 1024).toFixed(0)} KB). Export a backup regularly and keep it safe.</p>

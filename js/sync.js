@@ -384,8 +384,8 @@ const Sync = {
   },
   enabled() { return Sync.connected() && !!Sync.link(); },
   baseKey() { return DB.key() + ':syncbase'; },
-  getBase() { try { return JSON.parse(localStorage.getItem(Sync.baseKey())); } catch (e) { return null; } },
-  setBase(d) { try { localStorage.setItem(Sync.baseKey(), JSON.stringify(d)); } catch (e) { throw new Error('This device is out of storage space for sync.'); } },
+  getBase() { try { return JSON.parse(Big.get(Sync.baseKey())); } catch (e) { return null; } },
+  setBase(d) { try { Big.set(Sync.baseKey(), JSON.stringify(d)); } catch (e) { throw new Error('This device is out of storage space for sync.'); } },
   device() { return Sync.cfg().device || (/android|iphone|ipad|mobile/i.test(navigator.userAgent) ? 'Phone' : 'PC'); },
   where() { return provOf(Sync.cfg()) === 'github' ? 'GitHub' : 'Google Drive'; },
 
@@ -590,7 +590,7 @@ const Sync = {
       try { DB.data = data; DB.save(); } finally { Sync.applying = false; }
     } finally { GDrive.interactive = false; }
   },
-  unlink() { Sync.setLink(null); try { localStorage.removeItem(Sync.baseKey()); } catch (e) { /* ignore */ } },
+  unlink() { Sync.setLink(null); try { Big.remove(Sync.baseKey()); } catch (e) { /* ignore */ } },
 
   init() {
     const c0 = Sync.cfg();
@@ -758,7 +758,7 @@ route('/control/sync', (el, q) => {
         if (!info.private && !confirm('This repository is PUBLIC — anyone could download your data file. Continue anyway?')) return;
         next = { provider, repo, token: v.token, pass: v.pass, device: v.device };
       }
-      if (switching) { Object.keys(old.links).forEach(k => { try { localStorage.removeItem(k + ':syncbase'); } catch (er) { /* ignore */ } }); old.links = {}; }
+      if (switching) { Object.keys(old.links).forEach(k => { try { Big.remove(k + ':syncbase'); } catch (er) { /* ignore */ } }); old.links = {}; }
       if (old.pass && old.pass !== v.pass && Sync.link()) UI.toast('Passphrase changed — the next sync re-encrypts the synced copy. Use the same new passphrase on your other devices.');
       if (old.pass !== v.pass) {
         delete old.legacyShortPass; delete old.encUploadAt;
@@ -779,7 +779,7 @@ route('/control/sync', (el, q) => {
   const disc = $('#disc', el);
   if (disc) disc.onclick = () => {
     if (!confirm('Disconnect this device from sync? Its data stays here; it just stops syncing.')) return;
-    const cfg = Sync.cfg(); Object.keys(cfg.links || {}).forEach(k => { try { localStorage.removeItem(k + ':syncbase'); } catch (er) { /* ignore */ } });
+    const cfg = Sync.cfg(); Object.keys(cfg.links || {}).forEach(k => { try { Big.remove(k + ':syncbase'); } catch (er) { /* ignore */ } });
     GDrive.signOut(); const keep = cfg.scriptKey; localStorage.removeItem(SYNC_KEY); if (keep) Sync.setCfg({ scriptKey: keep }); Sync.setStatus('off'); location.hash = '#/control/sync'; render();
   };
   if (!connectedHere) return;

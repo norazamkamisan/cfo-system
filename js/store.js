@@ -1,7 +1,7 @@
 'use strict';
 /* =========================================================================
    CFO System — data store, double-entry ledger & inventory costing engine
-   Data for each company lives in localStorage. Every document posts to the
+   Data for each company lives in IndexedDB (see Big). Every document posts to the
    General Ledger automatically (derived on the fly, never stored twice).
    ========================================================================= */
 
@@ -11,6 +11,74 @@ const AUTH_KEY = 'cfo-auth';
 const LANG_KEY = 'cfo-lang';
 const DATA_VERSION = 2;
 const DEVICE_KEY = 'cfo-device';          // device-only settings (A.I key/model): never synced, exported or backed up
+
+/* ---------------- Big storage (IndexedDB) ----------------
+   Company books and their last-synced copies are too big for localStorage
+   (about 5 MB for the whole site). They live in IndexedDB instead, which has
+   room for hundreds of MB. Everything is read into memory once at start-up
+   (Big.init), so reads stay synchronous; writes go to IndexedDB in the
+   background. Small settings (registry, sync, device) stay in localStorage.
+   If IndexedDB is unavailable, it falls back to localStorage as before. */
+const Big = {
+  db: null, cache: new Map(), pending: new Map(), flushing: null, warned: false,
+  isBig(k) { return k === STORE_KEY || /^cfo-co-/.test(k) || /:syncbase$/.test(k); },
+  open() {
+    return new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error('IndexedDB is not available'));
+      const rq = indexedDB.open('cfo-books', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error || new Error('IndexedDB could not open'));
+      rq.onblocked = () => rej(new Error('IndexedDB is blocked by another tab'));
+    });
+  },
+  async init() {
+    let db;
+    try { db = await Big.open(); } catch (e) { console.warn('Books stay in localStorage:', e.message); return; }
+    await new Promise((res, rej) => {
+      const tx = db.transaction('kv', 'readonly'); const st = tx.objectStore('kv'); const rq = st.openCursor();
+      rq.onsuccess = () => { const c = rq.result; if (c) { Big.cache.set(c.key, c.value); c.continue(); } };
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+    });
+    Big.db = db;
+    // Move books still in localStorage into IndexedDB (newer localStorage copy wins), then free the space.
+    const move = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && Big.isBig(k)) move.push(k); }
+    if (move.length) {
+      move.forEach(k => Big.cache.set(k, localStorage.getItem(k)));
+      await Big.write(move.map(k => [k, Big.cache.get(k)]));
+      move.forEach(k => { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } });
+    }
+  },
+  write(entries) {
+    return new Promise((res, rej) => {
+      const tx = Big.db.transaction('kv', 'readwrite'); const st = tx.objectStore('kv');
+      entries.forEach(([k, v]) => { if (v == null) st.delete(k); else st.put(v, k); });
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('write aborted'));
+    });
+  },
+  flush() {
+    if (Big.flushing || !Big.pending.size) return Big.flushing;
+    const entries = [...Big.pending]; Big.pending.clear();
+    Big.flushing = Big.write(entries).catch(e => {
+      entries.forEach(([k, v]) => { if (!Big.pending.has(k)) Big.pending.set(k, v); });
+      if (!Big.warned) { Big.warned = true; alert('Could not save data on this device: ' + e.message); }
+    }).finally(() => { Big.flushing = null; if (Big.pending.size) setTimeout(Big.flush, 500); });
+    return Big.flushing;
+  },
+  get(k) { return Big.db ? (Big.cache.has(k) ? Big.cache.get(k) : null) : localStorage.getItem(k); },
+  /** Throws (like localStorage) only when falling back to localStorage and it is full. */
+  set(k, v) {
+    if (!Big.db) return localStorage.setItem(k, v);
+    Big.cache.set(k, v); Big.pending.set(k, v); setTimeout(Big.flush, 0);
+  },
+  remove(k) {
+    try { localStorage.removeItem(k); } catch (e) { /* ignore */ }
+    if (!Big.db) return;
+    Big.cache.delete(k); Big.pending.set(k, null); setTimeout(Big.flush, 0);
+  },
+  size(k) { return (Big.get(k) || '').length; },
+};
 
 /* ---------------- Device-only settings ----------------
    Lives in its own localStorage entry, like the sync settings ('cfo-sync'),
@@ -38,10 +106,10 @@ const Device = {
     try { keys = Registry.get().list.flatMap(c => [c.key, c.key + ':syncbase']); } catch (e) { return; }
     keys.forEach(k => {
       try {
-        const raw = localStorage.getItem(k);
+        const raw = Big.get(k);
         if (!raw || !/"aiKey"|"aiModel"/.test(raw)) return;
         const d = JSON.parse(raw);
-        if (Device.adopt(d)) localStorage.setItem(k, JSON.stringify(d));
+        if (Device.adopt(d)) Big.set(k, JSON.stringify(d));
       } catch (e) { /* leave unreadable data alone */ }
     });
   },
@@ -291,8 +359,8 @@ const Registry = {
     const r = this.get(); const c = r.list.find(x => x.id === id);
     if (!c || r.list.length < 2) return;
     try {
-      localStorage.removeItem(c.key);
-      localStorage.removeItem(c.key + ':syncbase');            // this company's last-synced copy
+      Big.remove(c.key);
+      Big.remove(c.key + ':syncbase');            // this company's last-synced copy
       const s = JSON.parse(localStorage.getItem('cfo-sync') || 'null');
       if (s && s.links && s.links[c.key]) { delete s.links[c.key]; localStorage.setItem('cfo-sync', JSON.stringify(s)); }
     } catch (e) { /* ignore */ }
@@ -309,7 +377,7 @@ const DB = {
   key() { return Registry.current().key; },
   load() {
     let raw = null;
-    try { raw = localStorage.getItem(this.key()); } catch (e) { /* storage blocked */ }
+    try { raw = Big.get(this.key()); } catch (e) { /* storage blocked */ }
     let d = null;
     if (raw) { try { d = JSON.parse(raw); } catch (e) { console.error(e); } }
     this.data = migrate(d || defaultData());
@@ -318,7 +386,7 @@ const DB = {
   save() {
     if (this.readOnlyFallback) return;          // the real books failed to load: never save over them
     this.rev++;
-    try { localStorage.setItem(this.key(), JSON.stringify(this.data)); }
+    try { Big.set(this.key(), JSON.stringify(this.data)); }
     catch (e) { alert('Could not save data (storage may be full): ' + e.message); }
     Registry.rename(this.data.settings.company);
     if (typeof Sync !== 'undefined') Sync.changed();
