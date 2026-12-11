@@ -177,14 +177,23 @@ const UI = {
     let minY = nowY;
     const S = DB.data || {};
     [S.docs, S.payments, S.journals, S.transactions].forEach(a => (a || []).forEach(x => { const y = +String(x.date || '').slice(0, 4); if (y > 1900 && y < minY) minY = y; }));
+    const years = { lo: minY, hi: nowY + 1 };
     inputs.forEach(inp => {
       inp.dataset.yp = '1';
       const wrap = document.createElement('span'); wrap.className = 'date-year';
       inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+      // While a year is being typed (2 → 20 → 202 → 2021) the box briefly holds year 0002 etc.:
+      // don't reload the report until the year is complete.
+      inp.addEventListener('change', e => { const y = +String(inp.value).slice(0, 4); if (inp.value && y < 1900) e.stopImmediatePropagation(); }, true);
+      // The app's own calendar (Chrome's pop-up can't easily go back years).
+      const cal = document.createElement('button');
+      cal.type = 'button'; cal.className = 'btn cal-btn'; cal.title = t('Calendar'); cal.setAttribute('aria-label', t('Calendar')); cal.textContent = '📅';
+      cal.onclick = e => { e.preventDefault(); UI.openCalendar(inp, years); };
+      wrap.appendChild(cal);
       const sel = document.createElement('select');
       sel.className = 'year-pick'; sel.title = t('Year'); sel.setAttribute('aria-label', t('Year'));
       const fill = () => {
-        const cur = +String(inp.value).slice(0, 4) || 0;
+        let cur = +String(inp.value).slice(0, 4) || 0; if (cur < 1900) cur = 0;
         const lo = Math.min(minY, cur || minY), hi = Math.max(nowY + 1, cur);
         let h = cur ? '' : `<option value="">${E(t('Year'))}</option>`;
         for (let y = hi; y >= lo; y--) h += `<option value="${y}"${y === cur ? ' selected' : ''}>${y}</option>`;
@@ -201,6 +210,48 @@ const UI = {
       inp.addEventListener('change', fill);
       wrap.appendChild(sel);
     });
+  },
+  /** A small calendar with month and year menus; picking a day sets the date box and fires its change. */
+  openCalendar(inp, years) {
+    UI.closeCalendar();
+    const today = U.today();
+    const v = /^\d{4}-\d\d-\d\d$/.test(inp.value) && +inp.value.slice(0, 4) >= 1900 ? inp.value : today;
+    let y = +v.slice(0, 4), m = +v.slice(5, 7) - 1;
+    const pop = document.createElement('div'); pop.className = 'cal-pop no-print';
+    const r = inp.getBoundingClientRect();
+    pop.style.top = (r.bottom + window.scrollY + 4) + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - 290)) + 'px';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const pad = n => String(n).padStart(2, '0');
+    const pick = d => { inp.value = d; UI.closeCalendar(); inp.dispatchEvent(new Event('change', { bubbles: true })); };
+    const draw = () => {
+      const lo = Math.min(years.lo, y), hi = Math.max(years.hi, y);
+      let yo = ''; for (let k = hi; k >= lo; k--) yo += `<option value="${k}"${k === y ? ' selected' : ''}>${k}</option>`;
+      const first = new Date(y, m, 1), startDow = (first.getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+      let cells = ''; for (let i = 0; i < startDow; i++) cells += '<span></span>';
+      for (let d = 1; d <= days; d++) {
+        const ds = `${y}-${pad(m + 1)}-${pad(d)}`;
+        cells += `<button type="button" data-d="${ds}" class="${ds === inp.value ? 'sel' : ''}${ds === today ? ' today' : ''}">${d}</button>`;
+      }
+      pop.innerHTML = `<div class="cal-head"><button type="button" data-nav="-1" aria-label="Previous month">‹</button>
+        <select data-m>${months.map((n, i) => `<option value="${i}"${i === m ? ' selected' : ''}>${E(t(n))}</option>`).join('')}</select>
+        <select data-y>${yo}</select><button type="button" data-nav="1" aria-label="Next month">›</button></div>
+        <div class="cal-grid">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(w => `<b>${w}</b>`).join('')}${cells}</div>
+        <div class="cal-foot"><button type="button" class="btn sm" data-today>${E(t('Today'))}</button></div>`;
+      pop.querySelector('[data-m]').onchange = e => { m = +e.target.value; draw(); };
+      pop.querySelector('[data-y]').onchange = e => { y = +e.target.value; draw(); };
+      pop.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => { m += +b.dataset.nav; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } draw(); });
+      pop.querySelectorAll('[data-d]').forEach(b => b.onclick = () => pick(b.dataset.d));
+      pop.querySelector('[data-today]').onclick = () => pick(today);
+    };
+    draw();
+    document.body.appendChild(pop);
+    UI._calClose = e => { if (e.type === 'keydown' ? e.key === 'Escape' : !pop.contains(e.target) && !e.target.closest('.cal-btn')) UI.closeCalendar(); };
+    setTimeout(() => { document.addEventListener('mousedown', UI._calClose); document.addEventListener('keydown', UI._calClose); window.addEventListener('hashchange', UI.closeCalendar); }, 0);
+  },
+  closeCalendar() {
+    document.querySelectorAll('.cal-pop').forEach(p => p.remove());
+    if (UI._calClose) { document.removeEventListener('mousedown', UI._calClose); document.removeEventListener('keydown', UI._calClose); window.removeEventListener('hashchange', UI.closeCalendar); UI._calClose = null; }
   },
   /** Build a hash with the current path and updated query values. */
   withQuery(q, changes) {
