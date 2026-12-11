@@ -181,6 +181,9 @@ input[type=checkbox] { width: auto; }
 
 .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 14px; }
 .filters .field { min-width: 150px; }
+.date-year { display: flex; gap: 6px; align-items: center; }
+.date-year input { flex: 1; min-width: 0; }
+.date-year .year-pick { flex: none; width: auto; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
 .tabs a { padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; text-decoration: none !important; font-weight: 500; }
 .tabs a.active { color: var(--accent-d); border-color: var(--accent); }
