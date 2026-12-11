@@ -201,6 +201,7 @@ const DICT = {
   'To': ['Hingga', '至', '至'],
   'As of': ['Pada', '截至', '截至'],
   'Quick': ['Pantas', '快速', '快速'],
+  'Year': ['Tahun', '年', '年'],
   'All': ['Semua', '全部', '全部'],
   'Due Date': ['Tarikh Akhir', '到期日', '到期日'],
   'Valid Until': ['Sah Hingga', '有效期至', '有效期至'],

@@ -21,6 +21,7 @@ function render() {
       catch (e) { console.error(e); view.innerHTML = `<div class="alert err">Something went wrong: ${E(e.message)}</div>`; }
       UI.bindRowLinks(view);
       UI.bindSearch(view);
+      UI.bindYearPickers(view);
       refreshTopbar();
       if (!q.keepScroll) window.scrollTo(0, 0);
       return;

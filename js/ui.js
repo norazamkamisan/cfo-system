@@ -169,6 +169,39 @@ const UI = {
     from.onchange = fire; to.onchange = fire;
     q.onchange = () => { const m = UI.quickRange(q.value); if (m) { from.value = m[0]; to.value = m[1]; fire(); } };
   },
+  /** Adds a year menu beside every date box in a filter bar, so earlier years are one click away. */
+  bindYearPickers(root) {
+    const inputs = [...root.querySelectorAll('.filters input[type=date]')].filter(i => !i.dataset.yp);
+    if (!inputs.length) return;
+    const nowY = +U.today().slice(0, 4);
+    let minY = nowY;
+    const S = DB.data || {};
+    [S.docs, S.payments, S.journals, S.transactions].forEach(a => (a || []).forEach(x => { const y = +String(x.date || '').slice(0, 4); if (y > 1900 && y < minY) minY = y; }));
+    inputs.forEach(inp => {
+      inp.dataset.yp = '1';
+      const wrap = document.createElement('span'); wrap.className = 'date-year';
+      inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+      const sel = document.createElement('select');
+      sel.className = 'year-pick'; sel.title = t('Year'); sel.setAttribute('aria-label', t('Year'));
+      const fill = () => {
+        const cur = +String(inp.value).slice(0, 4) || 0;
+        const lo = Math.min(minY, cur || minY), hi = Math.max(nowY + 1, cur);
+        let h = cur ? '' : `<option value="">${E(t('Year'))}</option>`;
+        for (let y = hi; y >= lo; y--) h += `<option value="${y}"${y === cur ? ' selected' : ''}>${y}</option>`;
+        sel.innerHTML = h;
+      };
+      fill();
+      sel.onchange = () => {
+        const y = +sel.value; if (!y) return;
+        let md = inp.value ? inp.value.slice(5) : (inp.id === 'f-to' ? '12-31' : '01-01');
+        if (md === '02-29' && !((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0)) md = '02-28';
+        inp.value = y + '-' + md;
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      inp.addEventListener('change', fill);
+      wrap.appendChild(sel);
+    });
+  },
   /** Build a hash with the current path and updated query values. */
   withQuery(q, changes) {
     const path = location.hash.slice(1).split('?')[0];
