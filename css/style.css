@@ -184,6 +184,20 @@ input[type=checkbox] { width: auto; }
 .date-year { display: flex; gap: 6px; align-items: center; }
 .date-year input { flex: 1; min-width: 0; }
 .date-year .year-pick { flex: none; width: auto; }
+.date-year input::-webkit-calendar-picker-indicator { display: none; }
+.date-year .cal-btn { flex: none; padding: 0 8px; }
+.cal-pop { position: absolute; z-index: 1000; width: 280px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 10px; }
+.cal-head { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.cal-head select { flex: 1; width: auto; min-width: 0; }
+.cal-head button, .cal-grid button { border: 0; background: none; cursor: pointer; border-radius: 6px; font: inherit; }
+.cal-head button { padding: 4px 8px; font-size: 18px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal-grid b { font-size: 11px; color: #6b7280; padding: 4px 0; }
+.cal-grid button { padding: 6px 0; }
+.cal-grid button:hover { background: #eef2ff; }
+.cal-grid button.today { font-weight: 700; color: #2563eb; }
+.cal-grid button.sel { background: #2563eb; color: #fff; }
+.cal-foot { margin-top: 8px; text-align: right; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
 .tabs a { padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; text-decoration: none !important; font-weight: 500; }
 .tabs a.active { color: var(--accent-d); border-color: var(--accent); }
