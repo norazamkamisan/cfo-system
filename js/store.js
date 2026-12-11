@@ -392,6 +392,8 @@ const C = {
   product(id) { return id ? DB.get('products', id) : null; },
   account(id) { return DB.get('bankAccounts', id); },
   accountName(id) { const a = C.account(id); return a ? a.name : '—'; },
+  /** Where a payment's money went: its bank account, or the ledger account it was settled through. */
+  payAccountName(p) { return C.account(p.bankAccountId) ? C.accountName(p.bankAccountId) : (p.glAccountId ? C.glName(p.glAccountId) : '—'); },
   gl(id) { return DB.get('accounts', id); },
   glName(id) { const a = C.gl(id); return a ? `${a.code} · ${a.name}` : '—'; },
   sys(key) { const a = DB.data.accounts.find(x => x.sys === key); return a ? a.id : null; },
@@ -693,12 +695,15 @@ const C = {
       });
       // Payments & refunds
       S.payments.forEach(p => {
+        // A payment normally moves money through a bank account; a settlement through another ledger
+        // account (paid by a director, set off against a loan, contra) carries glAccountId instead.
         const b = C.account(p.bankAccountId), doc = DB.get('docs', p.docId);
-        if (!b) return;
+        const payAcc = b ? b.glAccountId : (p.glAccountId && C.gl(p.glAccountId) ? p.glAccountId : '');
+        if (!payAcc) return;
         const k = PAY_KINDS[p.kind];
         const amt = U.num(p.amount) * (doc ? C.rate(doc) : 1);
         const x = tx({ txnId: 'pay:' + p.id, date: p.date, number: p.number, source: k.label, link: doc ? '#/doc/' + doc.id : '#/sales', contactId: p.contactId, jobId: doc?.jobId || '', memo: `${C.contactName(p.contactId)}${doc ? ' — ' + doc.number : ''}` });
-        x.add(b.glAccountId, k.dir === 'in' ? amt : -amt);
+        x.add(payAcc, k.dir === 'in' ? amt : -amt);
         x.balance(k.side === 'sales' ? C.sys('ar') : C.sys('ap')); x.done();
       });
       // Bank transactions

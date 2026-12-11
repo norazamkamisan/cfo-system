@@ -516,7 +516,7 @@ function paymentsTable(list, showDoc = true) {
     { label: 'Type', render: p => E(PAY_KINDS[p.kind].label) },
     { label: 'Contact', render: p => E(C.contactName(p.contactId)) },
     ...(showDoc ? [{ label: 'Document', render: p => { const d = DB.get('docs', p.docId); return d ? `<a href="#/doc/${d.id}">${E(d.number)}</a>` : '—'; } }] : []),
-    { label: 'Account', render: p => E(C.accountName(p.bankAccountId)) },
+    { label: 'Account', render: p => E(C.payAccountName(p)) },
     { label: 'Method', render: p => E(p.method || '') + (p.ref ? `<div class="small muted">${E(p.ref)}</div>` : '') },
     { label: 'Status', render: p => isReconciledPayment(p) ? UI.badge('reconciled') : '' },
     { label: 'Amount', cls: 'num', render: p => `<span class="${PAY_KINDS[p.kind].dir === 'in' ? 'text-green' : 'text-red'}">${PAY_KINDS[p.kind].dir === 'in' ? '+' : '−'}${U.amt(p.amount)}</span>` },
