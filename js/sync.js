@@ -50,6 +50,15 @@ const Crypt = {
       return JSON.parse(new TextDecoder().decode(pt));
     } catch (e) { throw new Error('Wrong sync passphrase — it must be the same on every device.'); }
   },
+  /** Open with the current passphrase, or an earlier one kept after a change. Returns { data, pass }. */
+  async unpackAny(text, passes) {
+    const list = [...new Set((passes || []).filter(Boolean))];
+    let last = null;
+    for (const p of list.length ? list : ['']) {
+      try { return { data: await Crypt.unpack(text, p), pass: p }; } catch (e) { last = e; if (!/Wrong sync passphrase/.test(e.message)) throw e; }
+    }
+    throw last;
+  },
   async isEncrypted(text) { try { return !!JSON.parse(text).encrypted; } catch (e) { return false; } },
   /** Last check before anything is written to GitHub / Google Drive: encrypted, and no API key inside. */
   guard(text) {
@@ -390,6 +399,8 @@ const Sync = {
     if (old && old.legacyShortPass && old.pass && pass === old.pass) return;   // unchanged older passphrase: still accepted
     if (pass.length < MIN_PASS) throw new Error(`Enter a sync passphrase of at least ${MIN_PASS} characters (4 or more random words work well). Use the same one on every device. Sync never uploads unencrypted data.`);
   },
+  /** Current passphrase first, then up to 3 earlier ones (kept after a change so older copies still open). */
+  passList(c = Sync.cfg()) { return [c.pass, ...(c.prevPasses || [])].filter(Boolean); },
   noteEncryptedUpload() { const c = Sync.cfg(); c.encUploadAt = new Date().toISOString(); Sync.setCfg(c); },
 
   /** Look through the synced files (and Drive backups) for copies saved without encryption. */
@@ -474,7 +485,9 @@ const Sync = {
         const remote = await S.get(cfg, link.path);
         if (!remote) throw new Error(`The shared data file is missing from ${Sync.where()}. Re-link this company on the Sync page.`);
         const plainRemote = !(await Crypt.isEncrypted(remote.text));   // saved before encryption was required: re-encrypt it now
-        const rdata = migrate(await Crypt.unpack(remote.text, cfg.pass));
+        const opened = await Crypt.unpackAny(remote.text, Sync.passList(cfg));
+        const oldLock = opened.pass !== cfg.pass;            // locked with an earlier passphrase: re-lock it now
+        const rdata = migrate(opened.data);
         const base = Sync.getBase();
         const local = JSON.parse(JSON.stringify(DB.data));
         const startRev = DB.rev;
@@ -482,7 +495,7 @@ const Sync = {
         const merged = base ? Merge.run(base, local, rdata, cf) : rdata;
         const mStr = JSON.stringify(merged);
         let packed = null;
-        if (plainRemote || mStr !== JSON.stringify(rdata)) {
+        if (plainRemote || oldLock || mStr !== JSON.stringify(rdata)) {
           packed = await Crypt.pack(merged, cfg.pass, Sync.device());
           try { await S.put(cfg, link.path, packed, remote.sha, `Sync from ${Sync.device()} — ${merged.settings.company}`); }
           catch (e) { if (e.conflict) continue; throw e; }
@@ -560,7 +573,7 @@ const Sync = {
     try {
       const remote = await Store().get(cfg, path);
       if (!remote) throw new Error('That file no longer exists.');
-      const data = migrate(await Crypt.unpack(remote.text, cfg.pass));
+      const data = migrate((await Crypt.unpackAny(remote.text, Sync.passList(cfg))).data);
       Sync.setLink({ path, linkedAt: new Date().toISOString(), lastSync: new Date().toISOString() });
       Sync.setBase(data);
       Sync.applying = true;
@@ -737,7 +750,10 @@ route('/control/sync', (el, q) => {
       }
       if (switching) { Object.keys(old.links).forEach(k => { try { localStorage.removeItem(k + ':syncbase'); } catch (er) { /* ignore */ } }); old.links = {}; }
       if (old.pass && old.pass !== v.pass && Sync.link()) UI.toast('Passphrase changed — the next sync re-encrypts the synced copy. Use the same new passphrase on your other devices.');
-      if (old.pass !== v.pass) { delete old.legacyShortPass; delete old.encUploadAt; }
+      if (old.pass !== v.pass) {
+        delete old.legacyShortPass; delete old.encUploadAt;
+        if (old.pass) old.prevPasses = [old.pass, ...(old.prevPasses || [])].filter(p => p && p !== v.pass).filter((p, i, a) => a.indexOf(p) === i).slice(0, 3);
+      }
       if (old.scriptUrl !== next.scriptUrl || old.repo !== next.repo || provOf(old) !== provider) { delete old.plainFiles; delete old.plainCheckedAt; delete old.encUploadAt; }
       Sync.setCfg(Object.assign(old, next));
       UI.toast(`Connected to ${info.fullName}${info.account ? ' (' + info.account + ')' : ''}`, 'ok');
@@ -769,8 +785,22 @@ route('/control/sync', (el, q) => {
       </tbody></table>
       ${link.conflicts && link.conflicts.length ? `<div class="alert warn mt">Changed on both devices at the last sync (this device's version was kept):<br><span class="small">${link.conflicts.map(E).join('<br>')}</span></div>` : ''}
       ${link.duplicates && link.duplicates.length ? `<div class="alert err mt">Same document number created on two devices: <b>${link.duplicates.map(E).join(', ')}</b>. Open one and give it a new number.</div>` : ''}
+      ${Sync.status === 'error' && /Wrong sync passphrase/.test(Sync.lastError) ? `<div class="alert warn mt"><b>The copy in ${E(Sync.where())} is locked with a different passphrase.</b> If you changed the passphrase on this device, type the <b>previous</b> one here: the copy is opened with it and locked again with your new passphrase. If another device changed it, enter that new passphrase in “Sync passphrase” on the left instead.
+        <form id="oldpass" class="btn-row mt" autocomplete="off"><input type="password" name="old" placeholder="Previous passphrase" style="flex:1;min-width:200px" autocomplete="off"><button class="btn primary">Open &amp; re-lock</button></form></div>` : ''}
       <div class="btn-row mt"><button class="btn primary" id="now">Sync now</button><button class="btn danger" id="unl">Stop syncing this company</button></div>${phoneCode}`;
     $('#now', co).onclick = async () => { await Sync.run({ manual: true }); render(); };
+    const op = $('#oldpass', co);
+    if (op) op.onsubmit = async e => {
+      e.preventDefault();
+      const prev = e.target.old.value;
+      if (!prev) return;
+      const c = Sync.cfg();
+      c.prevPasses = [prev, ...(c.prevPasses || [])].filter(p => p && p !== c.pass).filter((p, i, a) => a.indexOf(p) === i).slice(0, 3);
+      Sync.setCfg(c);
+      const ok = await Sync.run({ manual: true });
+      if (ok) UI.toast('Opened with the previous passphrase and locked again with your current one. Use the current passphrase on every device.', 'ok');
+      render();
+    };
     $('#unl', co).onclick = () => { if (confirm('Stop syncing this company on this device? The data stays here and in the synced copy.')) { Sync.unlink(); Sync.setStatus('off'); render(); } };
     bindPhoneCode(co);
     return;
