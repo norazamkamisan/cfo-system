@@ -79,7 +79,7 @@ const MENU = [
     { label: 'Company', items: [['Business Profile', '#/control/profile'], ['Business Setting', '#/control/business'], ['Form Design', '#/control/form-design'], ['Form Settings', '#/control/form-settings']] },
     { label: 'Accounting', items: [['Balance Sheet Accounts', '#/control/accounts/bs'], ['Profit & Loss Accounts', '#/control/accounts/pl'], ['Opening Balance', '#/control/opening'], ['Budgets', '#/control/budgets'], ['Bank Reconciliation', '#/banking/reconcile']] },
     { label: 'Inventory', items: [['Unit of Measurement (UOM)', '#/control/uom'], ['Locations', '#/control/locations'], ['Inventory Settings', '#/control/inventory']] }, '-',
-    { label: 'Integrated Apps', href: '#/control/apps' }, { label: 'Procurement App Sync', href: '#/control/procurement' }, { label: 'Import Payments', href: '#/control/import-payments' }, { label: 'Sync (PC & phone)', href: '#/control/sync' }, { label: 'Backup & Data', href: '#/control/data' },
+    { label: 'Integrated Apps', href: '#/control/apps' }, { label: 'Procurement App Sync', href: '#/control/procurement' }, { label: 'Import Payments', href: '#/control/import-payments' }, { label: 'Financio Catch-up', href: '#/control/financio' }, { label: 'Sync (PC & phone)', href: '#/control/sync' }, { label: 'Backup & Data', href: '#/control/data' },
   ] },
   { label: 'A.I Scan', href: '#/ai-scan' },
   { label: 'Claims', href: '#/claims' },
