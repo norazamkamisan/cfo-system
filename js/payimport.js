@@ -155,6 +155,9 @@ route('/control/import-payments', (el) => {
     const loans = (feed.loans || []).filter(l => l.company === code);
     const undated = (feed.undated || []).filter(u => u.company === code);
     const st = DB.data.impSettings || {};
+    // The books were rebuilt from another system's history (e.g. Financio): these rows are already covered there.
+    const rep = (st[feed._key] || {}).replacedBy;
+    if (rep) { out.innerHTML = `<div class="card"><p><b>${E(feed.title || feed._file)}</b>: these payments were replaced by the ${E(rep === 'financio' ? 'Financio' : rep)} history import on ${U.fdate(String(st[feed._key].replacedAt || '').slice(0, 10))}, which already holds the real bank payments. Nothing to apply.</p></div>`; return; }
     const info = rows.map(p => ({ p, done: !!(DB.get('transactions', PIMP.rowId(feed, p)) || DB.get('journals', PIMP.rowId(feed, p))), dup: PIMP.duplicateOf(p) }));
     const cats = [...new Set(rows.map(p => p.cat))];
     const sum = arr => U.r2(U.sum(arr, x => x.p.amount));
