@@ -316,8 +316,12 @@ const GScript = {
   async call(cfg, body) {
     let res;
     try {
-      res = await fetch(cfg.scriptUrl, { method: 'POST', body: JSON.stringify(Object.assign({ key: cfg.scriptKey }, body)), redirect: 'follow', cache: 'no-store' });
-    } catch (e) { throw new Error('Could not reach your Google Drive helper — check the internet connection.'); }
+      // never wait forever: a request that hangs is given up after 60 s (sync tries again later)
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctl && setTimeout(() => ctl.abort(), 60000);
+      try { res = await fetch(cfg.scriptUrl, { method: 'POST', body: JSON.stringify(Object.assign({ key: cfg.scriptKey }, body)), redirect: 'follow', cache: 'no-store', signal: ctl ? ctl.signal : undefined }); }
+      finally { if (timer) clearTimeout(timer); }
+    } catch (e) { throw new Error(e && e.name === 'AbortError' ? 'Google Drive did not answer within 60 seconds — it will try again shortly (or press Sync now).' : 'Could not reach your Google Drive helper — check the internet connection.'); }
     const text = await res.text();
     let j;
     try { j = JSON.parse(text); } catch (e) {
@@ -445,8 +449,14 @@ const Sync = {
   },
 
   setStatus(s, err) {
+    const changed = s !== Sync.status;
     Sync.status = s;
     if (err !== undefined) Sync.lastError = err;
+    // keep the Sync page's Status row current (unless someone is typing on it)
+    if (changed && s !== 'syncing' && /^#\/control\/sync/.test(location.hash) && typeof render === 'function'
+      && !document.querySelector('.modal-back') && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) {
+      clearTimeout(Sync.repaint); Sync.repaint = setTimeout(() => { if (/^#\/control\/sync/.test(location.hash)) render(); }, 50);
+    }
     const el = document.getElementById('sync-ind');
     if (!el) return;
     el.style.display = Sync.enabled() ? '' : 'none';
