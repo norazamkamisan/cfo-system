@@ -28,9 +28,11 @@ const PIMP = {
     if (!(typeof Sync !== 'undefined' && Sync.connected() && provOf(Sync.cfg()) === 'gscript')) throw new Error('Connect "Google Drive · automatic" on the Sync page, or choose the file from this device below.');
     const cfg = Sync.cfg();
     const files = (await GScript.list(cfg, 'companies')).filter(f => /^cfo-import-.*\.json$/.test(f.name)).sort((a, b) => String(b.modified).localeCompare(String(a.modified)));
-    if (!files.length) return null;
-    const f = await GScript.get(cfg, 'companies/' + files[0].name);
-    return PIMP.parse(f && f.text, files[0].name);
+    for (const file of files) {                       // newest payments list; skip other cfo-import files (e.g. book imports)
+      const f = await GScript.get(cfg, 'companies/' + file.name);
+      try { return PIMP.parse(f && f.text, file.name); } catch (e) { /* not a payments list */ }
+    }
+    return null;
   },
   parse(text, name) {
     let feed;

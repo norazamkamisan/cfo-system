@@ -199,7 +199,7 @@ route('/recurring', (el) => {
   const kindLabel = k => ({ out: 'Withdrawal', in: 'Deposit', transfer: 'Transfer', bill: 'Bill', invoice: 'Invoice' }[k] || k);
   const every = r => `Every ${+r.every > 1 ? r.every + ' ' : ''}${r.unit}${+r.every > 1 ? 's' : ''}${r.unit !== 'week' ? ` · day ${+r.day >= 31 ? 'last' : r.day}` : ''}`;
   const perMonth = U.sum(list.filter(r => r.active !== false), r => { const f = r.unit === 'week' ? 52 / 12 / (+r.every || 1) : r.unit === 'year' ? 1 / 12 / (+r.every || 1) : 1 / (+r.every || 1); return (['out', 'bill'].includes(r.kind) ? -1 : r.kind === 'transfer' ? 0 : 1) * U.num(r.amount) * f; });
-  el.innerHTML = `${UI.pageHead('Recurring Transactions', [['Transactions', '#/transactions']], `<button class="btn primary" id="rc-new">+ New Recurring</button>`)}
+  el.innerHTML = `${UI.pageHead('Recurring Transactions', [['Transactions', '#/transactions']], `<button class="btn" id="rc-sug">Set up from commitments…</button><button class="btn primary" id="rc-new">+ New Recurring</button>`)}
     <div class="alert info">Set up each regular payment or receipt <b>once</b>. The app creates it every period. Items marked <b>Ask me first</b> wait under <b>Due</b> with the usual amount filled in. After this, you only key in one-time transactions.</div>
     <div class="kpis">
       <div class="kpi"><div class="lbl">Active</div><div class="val">${list.filter(r => r.active !== false).length}</div></div>
@@ -222,6 +222,7 @@ route('/recurring', (el) => {
       { label: 'Status', render: r => r.active === false ? '<span class="badge">Paused / ended</span>' : '<span class="badge blue">Active</span>' },
       { label: '', cls: 'num', render: r => `<a class="btn sm" href="#/recurring/${E(r.id)}">History</a> <button class="btn sm" data-edit="${E(r.id)}">${E(t('Edit'))}</button> <button class="btn sm danger" data-del="${E(r.id)}">${E(t('Delete'))}</button>` },
     ], list, { empty: 'Nothing set up yet — click "+ New Recurring". Ideas: office rent, TNB, Unifi, phone, salaries, EPF/SOCSO, loan or hire-purchase instalment, insurance, software subscriptions, monthly retainer invoices.' })}</div></div>`;
+  $('#rc-sug', el).onclick = () => recurringSuggestModal();
   $('#rc-new', el).onclick = () => { if (!DB.data.bankAccounts.length) { UI.toast('Add your bank accounts first', 'err'); location.hash = '#/banking/accounts'; return; } recurringModal(); };
   $$('[data-edit]', el).forEach(b => b.onclick = () => recurringModal({ ...DB.get('recurring', b.dataset.edit) }));
   $$('[data-post]', el).forEach(b => b.onclick = () => recurringPostModal(DB.get('recurring', b.dataset.post)));
@@ -250,3 +251,150 @@ route('/recurring/:id', (el, q, id) => {
     ], rows, { empty: 'Nothing created yet.' })}</div></div>`;
   $('#rc-edit', el).onclick = () => recurringModal({ ...r });
 });
+
+/* ---------------- Suggest from the commitments import file ----------------
+   Builds this company's regular payments (rent, loans, hire purchase,
+   statutory, utilities) from the same cfo-import-….json the Import Payments
+   page uses. Nothing is added until the user ticks the rows and saves.
+   A company whose books are still fed from Financio gets its rows paused,
+   so they never double up with the monthly Financio Catch-up.            */
+const RecSuggest = {
+  skipCats: ['intercompany'],
+  catRe: {
+    rent: /rental fees|office rent|^rent$/i, epf: /epf|kwsp/i, socso: /socso|perkeso|eis/i,
+    pcb: /pcb|mtd/i, cp204: /income tax|cp204/i, internet: /internet|unifi|telephone/i, electricity: /utilit|electric|tnb/i,
+  },
+  usage() {
+    const n = {};
+    const add = id => { if (id) n[id] = (n[id] || 0) + 1; };
+    DB.data.transactions.forEach(t => add(t.accountId));
+    DB.data.journals.forEach(j => (j.lines || []).forEach(l => add(l.accountId)));
+    DB.data.docs.forEach(d => (d.lines || []).forEach(l => add(l.accountId)));
+    return n;
+  },
+  /** Pick the account the books actually use for this kind of payment. */
+  account(feed, p, use) {
+    const live = DB.data.accounts.filter(a => a.active !== false && !DB.data.bankAccounts.some(b => b.glAccountId === a.id));
+    if (p.loan) {
+      const loan = (feed.loans || []).find(l => l.key === p.loan) || {};
+      const own = DB.data.accounts.find(a => a.impKey === loan.key);
+      const plate = (String(loan.name || '').match(/[A-Z]{3}\s?\d{3,4}/) || [''])[0].replace(/\s/g, '');
+      const named = plate ? live.filter(a => a.name.replace(/\s/g, '').includes(plate) && /hp|hire|rental of motor|instal/i.test(a.name)) : [];
+      const best = named.sort((a, b) => (use[b.id] || 0) - (use[a.id] || 0))[0];
+      return (best && (use[best.id] || 0) > (own ? use[own.id] || 0 : 0)) ? best.id : own ? own.id : best ? best.id : '';
+    }
+    const re = RecSuggest.catRe[p.cat];
+    const fallback = PIMP.catAccount[p.cat] || C.sys('otherExpense');
+    if (!re) return fallback;
+    const cands = live.filter(a => a.type === 'expense' && re.test(a.name)).sort((a, b) => (use[b.id] || 0) - (use[a.id] || 0));
+    return cands.length && (use[cands[0].id] || 0) > (use[fallback] || 0) ? cands[0].id : fallback;
+  },
+  build(feed) {
+    const code = PIMP.companyCode(feed);
+    if (!code) return { code: '', rows: [] };
+    PIMP.feed = feed;
+    const use = RecSuggest.usage();
+    const groups = {};
+    const all = [...(feed.payments || []), ...(feed.undated || []).map(u => Object.assign({}, u, { date: '', undated: true }))];
+    for (const p of all) {
+      if (p.company !== code || RecSuggest.skipCats.includes(p.cat)) continue;
+      const key = [p.cat, p.loan || '', p.ref || '', p.cat === 'rent' ? (String(p.desc).match(/Lot\s*[\w-]+/i) || [''])[0] : ''].join('|');
+      (groups[key] = groups[key] || []).push(p);
+    }
+    const today = U.today();
+    const bankId = (DB.get('bankAccounts', (DB.data.impSettings || {}).bankId) || DB.data.bankAccounts[0] || {}).id || '';
+    const rows = Object.entries(groups).map(([key, list]) => {
+      const dated = list.filter(p => p.date).sort((a, b) => a.date.localeCompare(b.date));
+      const recent = list.slice(-6).map(p => U.r2(p.amount));
+      const counts = {}; recent.forEach(a => counts[a] = (counts[a] || 0) + 1);
+      const amount = +Object.keys(counts).sort((a, b) => counts[b] - counts[a] || recent.lastIndexOf(+b) - recent.lastIndexOf(+a))[0];
+      const last3 = dated.slice(-3).map(p => U.r2(p.amount));
+      const steady = last3.length === 3 && last3.every(a => a === last3[0]);
+      const days = dated.slice(-12).map(p => +p.date.slice(8, 10)).sort((a, b) => a - b);
+      const statutory = ['epf', 'socso', 'cp204', 'pcb'].includes(list[0].cat);
+      const day = statutory ? 15 : (days[Math.floor(days.length / 2)] || 15);
+      const lastDate = dated.length ? dated[dated.length - 1].date : '';
+      const p = list[list.length - 1];
+      const name = String(p.desc || PIMP.catLabel[p.cat] || p.cat).replace(/\s*[—-]\s*(?:instalment\s*[—-]\s*)?[A-Z][a-z]{2,8}\s+\d{4}\s*$/, '').replace(/\s*[—-]\s*$/, '').trim();
+      return {
+        key: 'sug-' + code + '-' + key.replace(/[^a-z0-9]+/gi, '-').toLowerCase(),
+        name, cat: p.cat, ref: p.ref || '', amount, day, mode: steady ? 'auto' : 'confirm',
+        accountId: RecSuggest.account(feed, p, use), bankId,
+        lastDate, lastAmount: dated.length ? U.r2(dated[dated.length - 1].amount) : U.r2(p.amount), count: list.length,
+        stale: (lastSeen => !lastSeen || lastSeen < U.addMonths(today, -6))([lastDate, ...list.filter(x => x.undated).map(x => RecSuggest.monthDate(x.month))].filter(Boolean).sort().pop() || ''),
+        exists: DB.data.recurring.some(r => r.suggestKey === 'sug-' + code + '-' + key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()),
+      };
+    }).sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name));
+    return { code, rows };
+  },
+  monthDate(m) {
+    const x = String(m || '').match(/([A-Za-z]{3})\w*\s+(\d{4})/); if (!x) return '';
+    const i = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(x[1].toLowerCase());
+    return i < 0 ? '' : `${x[2]}-${String(i + 1).padStart(2, '0')}-28`;
+  },
+  async load() {
+    try { const f = await PIMP.fromDrive(); if (f) return f; } catch (e) { /* fall back to choosing a file */ }
+    return null;
+  },
+};
+
+async function recurringSuggestModal() {
+  if (!DB.data.bankAccounts.length) { UI.toast('Add your bank accounts first', 'err'); location.hash = '#/banking/accounts'; return; }
+  UI.toast('Reading your commitments file…');
+  let feed = await RecSuggest.load();
+  if (!feed) {
+    feed = await new Promise(res => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+      inp.onchange = async () => { try { res(PIMP.parse(await inp.files[0].text(), inp.files[0].name)); } catch (e) { UI.toast(e.message, 'err'); res(null); } };
+      UI.toast('No commitments file found in Google Drive — choose it from this device', 'err');
+      inp.click();
+    });
+    if (!feed) return;
+  }
+  const { rows } = RecSuggest.build(feed);
+  if (!rows.length) { UI.toast(`The commitments file has nothing for ${DB.data.settings.company}`, 'err'); return; }
+  const paused = !!DB.data.financioImport;
+  const accOpts = UI.glOptions(null, 'Select…');
+  const bankOpts = UI.accountOptions('—');
+  const body = `
+    ${paused ? `<div class="alert warn">${E(DB.data.settings.company)} is still kept in Financio and brought in with <b>Financio Catch-up</b>. Rows added here are <b>paused</b>, so they never double up with Financio. Switch each one on (Edit → Active) once the staff stop using Financio.</div>` : ''}
+    <p class="small muted">From <b>${E(feed.title || feed._file)}</b>. Amount, day and account are taken from the payments you made; check them before saving. <b>Ask me first</b> waits under <i>Due</i> each month with the amount filled in; <b>Automatic</b> posts on the day.</p>
+    <div class="table-wrap"><table><thead><tr><th></th><th>Payment</th><th class="num">Amount</th><th>Day</th><th>Account</th><th>Paid from</th><th>When due</th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr data-i="${i}">
+      <td>${r.exists ? '<span class="badge">Added</span>' : `<input type="checkbox" class="rs-pick" ${r.stale ? '' : 'checked'}>`}</td>
+      <td><b>${E(r.name)}</b><div class="small muted">${r.ref ? 'Ref ' + E(r.ref) + ' · ' : ''}${r.count} payment(s)${r.lastDate ? ', last ' + U.fdate(r.lastDate) + ' (' + U.amt(r.lastAmount) + ')' : ''}${r.stale ? ' · <b>none in the last 6 months</b>' : ''}</div></td>
+      <td class="num"><input class="rs-amt" type="number" step="0.01" min="0" value="${r.amount}" style="width:100px"></td>
+      <td><input class="rs-day" type="number" min="1" max="31" value="${r.day}" style="width:60px"></td>
+      <td>${UI.select('rs_acc_' + i, accOpts, r.accountId, 'class="rs-acc"')}</td>
+      <td>${UI.select('rs_bank_' + i, bankOpts, r.bankId, 'class="rs-bank"')}</td>
+      <td><select class="rs-mode"><option value="confirm" ${r.mode === 'confirm' ? 'selected' : ''}>Ask me first</option><option value="auto" ${r.mode === 'auto' ? 'selected' : ''}>Automatic</option></select></td>
+    </tr>`).join('')}
+    </tbody></table></div>
+    <p class="small muted">Each starts from today, so nothing already paid is posted again. Loans and hire purchase reduce their own liability account.</p>`;
+  UI.modal('Set up from commitments', body, {
+    wide: true,
+    submitLabel: 'Add ticked rows',
+    onSubmit(v, form) {
+      const picked = $$('tr[data-i]', form).filter(tr => { const c = $('.rs-pick', tr); return c && c.checked; });
+      if (!picked.length) throw new Error('Tick at least one row');
+      let n = 0;
+      for (const tr of picked) {
+        const r = rows[+tr.dataset.i];
+        const amount = U.r2(U.num($('.rs-amt', tr).value)), day = Math.min(31, Math.max(1, Math.round(U.num($('.rs-day', tr).value)) || 1));
+        const accountId = $('.rs-acc', tr).value, bankAccountId = $('.rs-bank', tr).value;
+        if (!(amount > 0)) throw new Error(`${r.name}: enter the amount`);
+        if (!accountId) throw new Error(`${r.name}: choose the account`);
+        if (!bankAccountId) throw new Error(`${r.name}: choose the bank account`);
+        const rec = { id: U.uid(), suggestKey: r.key, name: r.name, kind: 'out', amount, bankAccountId, accountId, taxCodeId: '', contactId: '', ref: r.ref, description: '',
+          every: 1, unit: 'month', day, startDate: U.today(), mode: $('.rs-mode', tr).value, active: !paused };
+        rec.nextDate = Recurring.first(rec);
+        DB.upsert('recurring', rec, 'Recurring');
+        n++;
+      }
+      DB.log('Added', 'Recurring', `${n} from commitments`, feed._file);
+      UI.toast(`${n} recurring payment(s) added${paused ? ' (paused)' : ''}`, 'ok');
+      Recurring.run();
+      render();
+    },
+  });
+}
