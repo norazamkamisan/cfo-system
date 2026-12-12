@@ -510,7 +510,7 @@ const Sync = {
           packed = await Crypt.pack(merged, cfg.pass, Sync.device());
           try { await S.put(cfg, link.path, packed, remote.sha, `Sync from ${Sync.device()} — ${merged.settings.company}`); }
           catch (e) { if (e.conflict) continue; throw e; }
-          Sync.noteEncryptedUpload();
+          Sync.noteEncryptedUpload(); link.lastUpload = new Date().toISOString();
         }
         let final = merged;
         if (DB.rev !== startRev) {          // edits made on this device while we were syncing
@@ -530,7 +530,7 @@ const Sync = {
         await Sync.dailyBackup(link, packed || remote.text).catch(e => console.warn('Backup skipped:', e.message));
         if (cf.length) UI.toast(`Synced. ${cf.length} item(s) were changed on both devices — this device's version was kept. See Control Panel → Sync.`, 'err');
         if (dups.length) UI.toast(`Same number used on two devices: ${dups.join(', ')}. Please renumber one of them.`, 'err');
-        else if (opts.manual && !cf.length) UI.toast('Synced ✔', 'ok');
+        else if (opts.manual && !cf.length) UI.toast(packed ? 'Synced ✔ — changes sent to ' + Sync.where() : 'Synced ✔ — nothing new to send; this device matches ' + Sync.where(), 'ok');
         return true;
       }
       throw new Error('Another device kept saving at the same moment — try again.');
@@ -791,6 +791,7 @@ route('/control/sync', (el, q) => {
         <tr><td>Company</td><td><b>${E(DB.data.settings.company)}</b></td></tr>
         <tr><td>Saved in</td><td class="small">${E(Sync.where())} › ${E(provider === 'github' ? link.path : 'CFO System/' + link.path.split('/').pop())}</td></tr>
         <tr><td>Last synced</td><td>${link.lastSync ? U.fdatetime(link.lastSync) : '—'}</td></tr>
+        <tr><td>Last changes sent</td><td>${link.lastUpload ? U.fdatetime(link.lastUpload) : '—'}</td></tr>
         ${provider !== 'github' ? `<tr><td>Last daily backup</td><td>${link.lastBackup ? U.fdate(link.lastBackup) : '—'}</td></tr>` : ''}
         <tr><td>Status</td><td>${Sync.status === 'error' ? `<span class="text-red">${E(Sync.lastError)}</span>` : E({ ok: 'Up to date', pending: 'Changes waiting', syncing: 'Syncing…', offline: 'Offline', auth: 'Sign-in needed — press Sync now' }[Sync.status] || '—')}</td></tr>
       </tbody></table>
