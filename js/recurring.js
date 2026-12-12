@@ -261,7 +261,7 @@ route('/recurring/:id', (el, q, id) => {
 const RecSuggest = {
   skipCats: ['intercompany'],
   catRe: {
-    rent: /rental fees|office rent|^rent$/i, epf: /epf|kwsp/i, socso: /socso|perkeso|eis/i,
+    rent: /rental fees|office rent|rental of premise|rental expense|^rent$/i, epf: /epf|kwsp/i, socso: /socso|perkeso|eis/i,
     pcb: /pcb|mtd/i, cp204: /income tax|cp204/i, internet: /internet|unifi|telephone/i, electricity: /utilit|electric|tnb/i,
   },
   usage() {
@@ -280,13 +280,15 @@ const RecSuggest = {
       const own = DB.data.accounts.find(a => a.impKey === loan.key);
       const plate = (String(loan.name || '').match(/[A-Z]{3}\s?\d{3,4}/) || [''])[0].replace(/\s/g, '');
       const named = plate ? live.filter(a => a.name.replace(/\s/g, '').includes(plate) && /hp|hire|rental of motor|instal/i.test(a.name)) : [];
-      const best = named.sort((a, b) => (use[b.id] || 0) - (use[a.id] || 0))[0];
+      const alias = { BSN: 'Simpanan Nasional|BSN', MARA: 'MARA' }[loan.lender] || String(loan.lender || '').replace(/[^A-Za-z ]/g, '').trim();
+      const byLender = alias ? live.filter(a => a.type === 'liability' && new RegExp(alias, 'i').test(a.name) && /loan|financ|spim/i.test(a.name) && !/card/i.test(a.name)) : [];
+      const best = [...named, ...(loan.kind === 'hp' ? [] : byLender)].sort((a, b) => (use[b.id] || 0) - (use[a.id] || 0))[0];
       return (best && (use[best.id] || 0) > (own ? use[own.id] || 0 : 0)) ? best.id : own ? own.id : best ? best.id : '';
     }
     const re = RecSuggest.catRe[p.cat];
     const fallback = PIMP.catAccount[p.cat] || C.sys('otherExpense');
     if (!re) return fallback;
-    const cands = live.filter(a => a.type === 'expense' && re.test(a.name)).sort((a, b) => (use[b.id] || 0) - (use[a.id] || 0));
+    const cands = live.filter(a => (a.type === 'expense' || (p.cat === 'cp204' && a.type === 'asset')) && re.test(a.name)).sort((a, b) => (use[b.id] || 0) - (use[a.id] || 0));
     return cands.length && (use[cands[0].id] || 0) > (use[fallback] || 0) ? cands[0].id : fallback;
   },
   build(feed) {
@@ -302,7 +304,11 @@ const RecSuggest = {
       (groups[key] = groups[key] || []).push(p);
     }
     const today = U.today();
-    const bankId = (DB.get('bankAccounts', (DB.data.impSettings || {}).bankId) || DB.data.bankAccounts[0] || {}).id || '';
+    const outs = {}, since = U.addMonths(today, -12);  // the bank this company pays from most, the last year counting most
+    DB.data.transactions.filter(t => t.type === 'out').forEach(t => { outs[t.bankAccountId] = (outs[t.bankAccountId] || 0) + (t.date >= since ? 1000 : 1); });
+    DB.data.payments.filter(x => x.kind === 'pay').forEach(x => { if (x.bankAccountId) outs[x.bankAccountId] = (outs[x.bankAccountId] || 0) + (x.date >= since ? 1000 : 1); });
+    const usual = [...DB.data.bankAccounts].sort((x, y) => (outs[y.id] || 0) - (outs[x.id] || 0))[0];
+    const bankId = (DB.get('bankAccounts', (DB.data.impSettings || {}).bankId) || usual || {}).id || '';
     const rows = Object.entries(groups).map(([key, list]) => {
       const dated = list.filter(p => p.date).sort((a, b) => a.date.localeCompare(b.date));
       const recent = list.slice(-6).map(p => U.r2(p.amount));
