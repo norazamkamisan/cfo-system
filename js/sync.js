@@ -799,8 +799,19 @@ route('/control/sync', (el, q) => {
       ${link.duplicates && link.duplicates.length ? `<div class="alert err mt">Same document number created on two devices: <b>${link.duplicates.map(E).join(', ')}</b>. Open one and give it a new number.</div>` : ''}
       ${Sync.status === 'error' && /Wrong sync passphrase/.test(Sync.lastError) ? `<div class="alert warn mt"><b>The copy in ${E(Sync.where())} is locked with a different passphrase.</b> If you changed the passphrase on this device, type the <b>previous</b> one here: the copy is opened with it and locked again with your new passphrase. If another device changed it, enter that new passphrase in “Sync passphrase” on the left instead.
         <form id="oldpass" class="btn-row mt" autocomplete="off"><input type="password" name="old" placeholder="Previous passphrase" style="flex:1;min-width:200px" autocomplete="off"><button class="btn primary">Open &amp; re-lock</button></form></div>` : ''}
-      <div class="btn-row mt"><button class="btn primary" id="now">Sync now</button><button class="btn danger" id="unl">Stop syncing this company</button></div>${phoneCode}`;
+      <div class="btn-row mt"><button class="btn primary" id="now">Sync now</button><button class="btn" id="cmp">Compare with Drive</button><button class="btn danger" id="unl">Stop syncing this company</button></div><div id="cmp-out"></div>${phoneCode}`;
     $('#now', co).onclick = async () => { await Sync.run({ manual: true }); render(); };
+    $('#cmp', co).onclick = async () => {
+      const out = $('#cmp-out', co); out.innerHTML = '<p class="muted mt">Reading the copy in ' + E(Sync.where()) + '…</p>';
+      try {
+        const cfg = Sync.cfg(), remote = await Store().get(cfg, Sync.link().path);
+        const r = migrate((await Crypt.unpackAny(remote.text, Sync.passList(cfg))).data), b = Sync.getBase() || {}, l = DB.data;
+        const n = v => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? Object.keys(v).length : (v == null ? '—' : 1));
+        const rows = [...new Set([...Object.keys(l), ...Object.keys(r)])].filter(k => JSON.stringify(l[k]) !== JSON.stringify(r[k]))
+          .map(k => `<tr><td>${E(k)}</td><td class="num">${n(l[k])}</td><td class="num">${n(r[k])}</td><td class="num">${n(b[k])}</td><td>${JSON.stringify(l[k]) === JSON.stringify(b[k]) ? 'this device = last synced' : JSON.stringify(r[k]) === JSON.stringify(b[k]) ? 'changed on this device' : 'changed on both'}</td></tr>`);
+        out.innerHTML = rows.length ? `<table class="tbl mt"><thead><tr><th>Part</th><th class="num">This device</th><th class="num">${E(Sync.where())}</th><th class="num">Last synced</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table><p class="muted">Saved in ${E(Sync.where())}: ${E(remote.sha || '')}</p>` : '<div class="alert ok mt">This device and ' + E(Sync.where()) + ' hold exactly the same books.</div>';
+      } catch (e) { out.innerHTML = '<div class="alert err mt">' + E(e.message) + '</div>'; }
+    };
     const op = $('#oldpass', co);
     if (op) op.onsubmit = async e => {
       e.preventDefault();
