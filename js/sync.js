@@ -177,7 +177,8 @@ const Merge = {
   /** Same document number used on two devices while offline. */
   duplicates(data) {
     const seen = {}, dups = [];
-    (data.docs || []).forEach(d => { const k = d.type + '|' + d.number; if (seen[k] && seen[k] !== d.id) dups.push(d.number); seen[k] = d.id; });
+    const theirs = ['bill', 'purchaseCreditNote'];   // supplier's own numbers: two suppliers may use the same one
+    (data.docs || []).forEach(d => { const k = d.type + '|' + d.number + (theirs.includes(d.type) ? '|' + d.contactId : ''); if (seen[k] && seen[k] !== d.id) dups.push(d.number); seen[k] = d.id; });
     return dups;
   },
 };
