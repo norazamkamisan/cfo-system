@@ -385,6 +385,7 @@ const DB = {
   },
   save() {
     if (this.readOnlyFallback) return;          // the real books failed to load: never save over them
+    if (typeof TabGuard !== 'undefined' && TabGuard.blocked) return;   // another tab is working: never save over its books
     this.rev++;
     try { Big.set(this.key(), JSON.stringify(this.data)); }
     catch (e) { alert('Could not save data (storage may be full): ' + e.message); }
@@ -906,3 +907,39 @@ const C = {
   purchasesNet(from, to) { return U.r2(U.sum(DB.data.docs.filter(d => ['bill', 'purchaseDebitNote', 'purchaseCreditNote'].includes(d.type) && d.status !== 'void' && U.inRange(d.date, from, to)), d => C.totals(d).net * C.rate(d) * (d.type === 'purchaseCreditNote' ? -1 : 1))); },
   expensesNet(from, to) { return U.r2(C.pl(from, to).totalExpense); },
 };
+
+/* ---------------- One active tab per device ----------------
+   Two tabs share the same storage but each holds its own copy of the books in
+   memory, so a tab with an older copy could save over the other's work (and
+   sync would then remove it from Drive too). The newest tab takes over; older
+   tabs stop saving and syncing until you choose to use them again (they reload
+   so they start from the latest books). */
+const TabGuard = {
+  id: Math.random().toString(36).slice(2),
+  blocked: false,
+  ch: typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('cfo-tabs') : null,
+  init() {
+    if (!this.ch) return;
+    this.ch.onmessage = e => { const m = e.data || {}; if (m.type === 'claim' && m.id !== this.id) this.block(); };
+    this.ch.postMessage({ type: 'claim', id: this.id });
+  },
+  block() {
+    if (this.blocked) return;
+    this.blocked = true;
+    if (typeof Sync !== 'undefined') clearTimeout(Sync.timer);
+    const show = () => {
+      if (document.getElementById('tab-guard')) return;
+      const d = document.createElement('div');
+      d.id = 'tab-guard';
+      d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:20px';
+      d.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:440px;padding:24px;box-shadow:0 10px 40px rgba(0,0,0,.3);font-family:inherit">
+        <h3 style="margin:0 0 8px">CFO System is open in another tab</h3>
+        <p style="margin:0 0 16px;color:#475569">To keep your books safe, only one tab or window can work at a time on this device. This tab has stopped saving and syncing.</p>
+        <button class="btn primary" id="tab-guard-use">Use CFO in this tab</button></div>`;
+      document.body.appendChild(d);
+      document.getElementById('tab-guard-use').onclick = () => location.reload();
+    };
+    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+  },
+};
+TabGuard.init();

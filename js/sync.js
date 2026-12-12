@@ -467,7 +467,7 @@ const Sync = {
   },
   /** Called after every local save. */
   changed() {
-    if (Sync.applying || !Sync.enabled()) return;
+    if (Sync.applying || !Sync.enabled() || TabGuard.blocked) return;
     Sync.setStatus(navigator.onLine ? (Sync.status === 'auth' ? 'auth' : 'pending') : 'offline');
     clearTimeout(Sync.timer);
     Sync.timer = setTimeout(() => Sync.run(), 6000);
@@ -482,6 +482,7 @@ const Sync = {
   },
 
   async run(opts = {}) {
+    if (TabGuard.blocked) return;
     if (!Sync.enabled()) return;
     if (Sync.busy) { Sync.pending = true; return; }
     if (!navigator.onLine) { Sync.setStatus('offline'); return; }
